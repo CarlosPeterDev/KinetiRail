@@ -30,6 +30,14 @@ export function extractFeatures(lm: Landmark[] | null, aspect: number): FeatureR
     return { x: (p?.x ?? 0) * aspect, y: p?.y ?? 1, visible: seen(p) };
   };
 
+  // Raised hands often leave the top of the frame, so accept a high elbow too
+  // and don't insist on full visibility.
+  const above = (i: number, line: number) => {
+    const p = lm[i];
+    return !!p && (p.visibility ?? 1) >= 0.3 && p.y < line;
+  };
+  const armUp = (w: number, e: number) => above(w, shoulderY - torso * 0.3) || above(e, shoulderY - torso * 0.12);
+
   return {
     kind: 'ok',
     features: {
@@ -38,6 +46,7 @@ export function extractFeatures(lm: Landmark[] | null, aspect: number): FeatureR
       shoulderY,
       hipY,
       torso,
+      armsUp: [armUp(LM.leftWrist, LM.leftElbow), armUp(LM.rightWrist, LM.rightElbow)],
       noseY: lm[LM.nose]?.y ?? shoulderY - torso * 0.5,
       leftWrist: wrist(LM.leftWrist),
       rightWrist: wrist(LM.rightWrist),

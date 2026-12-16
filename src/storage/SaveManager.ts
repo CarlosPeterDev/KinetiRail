@@ -1,3 +1,5 @@
+import { defaultProgress, missionSet, Progress, type ProgressData } from '../game/Progress';
+
 export type Quality = 'auto' | 'low' | 'medium' | 'high';
 export type ControlMode = 'camera' | 'manual';
 
@@ -46,6 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const SETTINGS_KEY = 'kinetirail.settings.v1';
 const SCORES_KEY = 'kinetirail.scores.v1';
+const PROGRESS_KEY = 'kinetirail.progress.v1';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -60,11 +63,14 @@ function safeStore(): Store | null {
 export class SaveManager {
   settings: Settings;
   private scores: ScoreEntry[];
+  readonly progress: Progress;
 
   constructor(private store: Store | null = safeStore()) {
     this.settings = { ...DEFAULT_SETTINGS, ...this.read<Partial<Settings>>(SETTINGS_KEY, {}) };
     const s = this.read<ScoreEntry[]>(SCORES_KEY, []);
     this.scores = Array.isArray(s) ? s.filter((e) => e && Number.isFinite(e.score)) : [];
+    const data = this.loadProgress();
+    this.progress = new Progress(data, () => this.write(PROGRESS_KEY, data));
   }
 
   private read<T>(key: string, fallback: T): T {
@@ -74,6 +80,15 @@ export class SaveManager {
     } catch {
       return fallback;
     }
+  }
+
+  private loadProgress(): ProgressData {
+    const base = defaultProgress();
+    const saved = this.read<Partial<ProgressData> | null>(PROGRESS_KEY, null) ?? {};
+    const data = { ...base, ...saved, upgrades: { ...base.upgrades, ...saved.upgrades } };
+    if (!Array.isArray(data.missions) || data.missions.length !== 3) data.missions = missionSet(data.level);
+    if (!Array.isArray(data.outfits)) data.outfits = base.outfits;
+    return data;
   }
 
   private write(key: string, value: unknown): void {

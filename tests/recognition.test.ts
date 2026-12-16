@@ -114,3 +114,36 @@ describe('gestures', () => {
     expect(hold(200, { hands: 'oneUp' }).last.handsUp).toBe(false);
   });
 });
+
+describe('response time and hands-free retry', () => {
+  it('reacts on the first frame of a quick move, even at 10 fps', () => {
+    const r = new MovementRecognizer({ ...options });
+    let t = 0;
+    for (let i = 0; i < 25; i++) r.process(frame((t += 100)));
+    expect(r.process(frame((t += 100), { x: 0.6 })).commands).toEqual(['left']);
+  });
+
+  it('accepts raised elbows when the hands leave the frame', () => {
+    const { r, calibrated } = rig();
+    calibrated();
+    const f = frame(9000, { hands: 'bothUp' });
+    for (const i of [15, 16]) f.landmarks![i] = { x: 0.5, y: -0.4, visibility: 0.05 };
+    for (const i of [13, 14]) f.landmarks![i] = { x: 0.5, y: 0.25, visibility: 0.9 };
+    expect(r.process(f).handsUp).toBe(true);
+  });
+
+  it('reports a T shape for the continue offer', () => {
+    const { hold } = rig().calibrated();
+    expect(hold(300, { hands: 'out' }).last.armsWide).toBe(true);
+    expect(hold(300).last.armsWide).toBe(false);
+  });
+});
+
+describe('early triggers', () => {
+  it('ignore landmark jitter while standing still', () => {
+    const { hold } = rig().calibrated();
+    let s = 7;
+    const rnd = () => ((s = (s * 48271) % 2147483647) / 2147483647 - 0.5) * 2;
+    expect(hold(20000, () => ({ x: 0.5 + rnd() * 0.008, lift: rnd() * 0.04 })).commands).toEqual([]);
+  });
+});

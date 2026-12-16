@@ -8,6 +8,8 @@ const KEYS: Record<string, Command> = {
   ArrowUp: 'jump',
   KeyW: 'jump',
   Space: 'jump',
+  KeyB: 'board',
+  KeyE: 'board',
   ArrowDown: 'slide',
   KeyS: 'slide',
   Escape: 'pause',
@@ -26,6 +28,8 @@ export class KeyboardController implements Controller {
     if (command !== 'pause' && !this.isPlaying()) return;
     e.preventDefault();
     this.input?.emit(command, 'keyboard');
+    // Shift + left/right leaps straight across two lanes.
+    if (e.shiftKey && (command === 'left' || command === 'right')) this.input?.emit(command, 'keyboard');
   };
 
   attach(input: InputManager): void {

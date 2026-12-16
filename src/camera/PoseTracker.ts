@@ -3,7 +3,7 @@ import type { FromWorker, ToWorker } from './protocol';
 
 const MODEL_CDN =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
-const INPUT_WIDTH = 384;
+const INPUT_WIDTH = 320;
 const MIN_INTERVAL = 1000 / 30;
 
 /**
@@ -17,6 +17,7 @@ export class PoseTracker {
   private busy = false;
   private lastSent = 0;
   private lastVideoTime = -1;
+  private tick: (() => void) | null = null;
   inferenceMs = 0;
   delegate: 'GPU' | 'CPU' | null = null;
   onFrame: ((frame: PoseFrame) => void) | null = null;
@@ -45,6 +46,8 @@ export class PoseTracker {
           this.busy = false;
           this.inferenceMs = m.inferenceMs;
           this.onFrame?.({ landmarks: m.landmarks, time: m.time, aspect: m.aspect });
+          // Send the next frame right away instead of waiting for the timer.
+          this.tick?.();
         }
       };
       const base = new URL('./mediapipe/', document.baseURI);
@@ -64,6 +67,7 @@ export class PoseTracker {
   start(video: HTMLVideoElement): void {
     this.stop();
     const tick = () => {
+      clearTimeout(this.timer);
       this.timer = window.setTimeout(tick, MIN_INTERVAL / 2);
       const now = performance.now();
       // Recover if a result never came back.
@@ -80,10 +84,12 @@ export class PoseTracker {
         .then((bitmap) => this.send({ type: 'frame', bitmap, time: now }, [bitmap]))
         .catch(() => (this.busy = false));
     };
+    this.tick = tick;
     tick();
   }
 
   stop(): void {
+    this.tick = null;
     clearTimeout(this.timer);
     this.timer = 0;
     this.lastVideoTime = -1;

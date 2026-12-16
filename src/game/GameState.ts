@@ -1,26 +1,28 @@
-export type Phase = 'idle' | 'countdown' | 'running' | 'paused' | 'crashing' | 'over';
+export type Phase = 'idle' | 'countdown' | 'running' | 'paused' | 'crashing' | 'revive' | 'over';
 
 export class GameState {
   phase: Phase = 'idle';
   distance = 0;
   coins = 0;
   speed = 0;
-  private bonus = 0;
+  /** Permanent score multiplier earned from missions. */
+  multiplier = 1;
+  private points = 0;
 
   get score(): number {
-    return Math.floor(this.distance + this.bonus) + this.coins * 10;
+    return Math.floor(this.points) + this.coins * 10;
   }
 
-  /** Jogging in place earns 50% extra distance score. */
-  advance(metres: number, jogging: boolean): void {
+  /** Jogging in place earns 50% extra; the Double Score power-up doubles it all. */
+  advance(metres: number, jogging: boolean, boost = 1): void {
     this.distance += metres;
-    if (jogging) this.bonus += metres * 0.5;
+    this.points += metres * (jogging ? 1.5 : 1) * this.multiplier * boost;
   }
 
   reset(): void {
     this.distance = 0;
     this.coins = 0;
     this.speed = 0;
-    this.bonus = 0;
+    this.points = 0;
   }
 }

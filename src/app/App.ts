@@ -12,10 +12,13 @@ import { BodyControl } from './BodyControl';
 import { button, h, panel } from './dom';
 import { Hud } from './screens/hud';
 import { aboutScreen, scoresScreen, tutorialScreen } from './screens/info';
+import { missionList, missionsScreen, reviveScreen, shopScreen } from './screens/meta';
 import { settingsScreen } from './screens/settings';
 import { CalibrationScreen, modeScreen, type SetupActions } from './screens/setup';
 
-const HANDS_HOLD_MS = 1400;
+const HANDS_HOLD_MS = 1000;
+/** Ignore gestures just after a screen appears, so a flailing crash can't retry. */
+const GESTURE_QUIET_MS = 700;
 const LOST_PAUSE_MS = 1200;
 const BACK_RESUME_MS = 1000;
 
@@ -33,6 +36,9 @@ export class App {
   private mode: ControlMode = 'manual';
   private handsSince = 0;
   private handsUsed = false;
+  private wideSince = 0;
+  private quietUntil = 0;
+  private gestureBar: HTMLElement | null = null;
   private lostSince = 0;
   private backSince = 0;
   private pausedForTracking = false;
@@ -48,7 +54,8 @@ export class App {
     this.game = new Game(this.view, this.audio, {
       countdown: (n) => this.showCountdown(n),
       phase: (p) => this.onPhase(p),
-    });
+      toast: (t) => this.hud.toast(t),
+    }, this.save.progress);
     this.body = new BodyControl(this.save.settings, this.input);
     this.body.onState = (s) => this.onBody(s);
     this.body.camera.onEnded = () => this.onCameraLost();
@@ -56,7 +63,7 @@ export class App {
 
     const playing = () => this.game.state.phase === 'running' || this.game.state.phase === 'countdown';
     this.input.add(new KeyboardController(playing));
-    this.input.add(new TouchController(canvas, this.hud.pad, playing));
+    this.input.add(new TouchController(canvas, playing));
     this.input.subscribe((command, source) => {
       // Body gestures only steer body runs.
       if (source === 'body' && this.mode !== 'camera') return;
@@ -96,6 +103,11 @@ export class App {
     this.game.update(dt);
     const s = this.game.state;
     this.hud.update(s.score, s.distance, s.coins, s.speed);
+    this.hud.setPowers(this.game.powers.list(), this.save.progress.data.boards, s.multiplier);
+    if (s.phase === 'revive') {
+      const count = this.screen.querySelector('[data-revive-seconds]');
+      if (count) count.textContent = `${this.game.reviveSecondsLeft}`;
+    }
     this.view.render(dt);
   };
 
@@ -108,9 +120,17 @@ export class App {
     const s = this.save.settings;
     this.audio.setVolumes(s.musicVolume, s.sfxVolume, s.muted);
     this.game.reducedMotion = s.reducedMotion;
-    if (this.appliedQuality !== s.quality) {
-      this.appliedQuality = s.quality;
-      this.view.applyQuality(s.quality);
+    this.applyQuality();
+  }
+
+  /** On phones, body tracking needs the GPU too: draw more cheaply while it runs. */
+  private applyQuality(): void {
+    const s = this.save.settings;
+    const sharing = this.body.camera.active && matchMedia('(pointer: coarse)').matches;
+    const quality = s.quality === 'auto' && sharing ? 'low' : s.quality;
+    if (this.appliedQuality !== quality) {
+      this.appliedQuality = quality;
+      this.view.applyQuality(quality);
       this.game.applyQuality();
     }
   }
@@ -140,6 +160,7 @@ export class App {
 
   private showMenu = (): void => {
     this.body.stop();
+    this.applyQuality();
     this.game.quit();
     const item = (label: string, fn: () => void, cls = '') => button(label, this.click(fn), cls);
     const menu = h(
@@ -150,12 +171,30 @@ export class App {
       item('Play', () => this.showModes(), 'primary large'),
       item('Controls & tutorial', () => this.show(tutorialScreen(this.click(this.showMenu)))),
       item('Settings', () => this.showSettings(this.showMenu)),
+      item('Shop', () => this.showShop()),
+      item('Missions', () => this.show(missionsScreen(this.save.progress, this.click(this.showMenu)))),
       item('High scores', () => this.showScores()),
       item('About', () => this.show(aboutScreen(this.click(this.showMenu)))),
       document.fullscreenEnabled ? item('Toggle fullscreen', () => this.toggleFullscreen(), 'ghost') : null,
     );
     this.show(menu, 'menu-screen');
   };
+
+  private showShop(message = ''): void {
+    const scroll = this.screen.scrollTop;
+    const view = shopScreen(
+      this.save.progress,
+      this.click(this.showMenu),
+      (m) => {
+        this.audio.click();
+        this.game.applyOutfit();
+        this.showShop(m);
+      },
+      message,
+    );
+    this.show(view);
+    this.screen.scrollTop = scroll;
+  }
 
   private showScores(): void {
     this.show(scoresScreen(this.save, this.click(this.showMenu), () => this.showScores()));
@@ -198,17 +237,33 @@ export class App {
     this.mode = mode;
     this.pausedForTracking = false;
     if (mode === 'manual') this.body.stop();
-    else this.body.recognizer.resetGestures();
+    else {
+      this.body.recognizer.resetGestures();
+      this.body.recognizer.recentre();
+    }
+    this.applyQuality();
     // Ignored by browsers when the run was started hands-free.
     if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => undefined);
     this.game.start(mode);
   }
 
   private onPhase(phase: Phase): void {
-    const inRun = phase === 'countdown' || phase === 'running' || phase === 'paused' || phase === 'crashing';
+    const inRun = phase === 'countdown' || phase === 'running' || phase === 'paused' || phase === 'crashing' || phase === 'revive';
     this.hud.element.hidden = !inRun;
-    this.hud.pad.hidden = this.mode === 'camera';
+    const touch = matchMedia('(pointer: coarse)').matches;
+    this.hud.showHint(
+      phase !== 'countdown'
+        ? null
+        : this.mode === 'camera'
+          ? 'Hands up = Glide Board · big fast step = leap'
+          : touch
+            ? 'Swipe to move · diagonal = jump + turn · long swipe = leap · double-tap = board'
+            : 'Arrows / WASD · Shift + side = leap · B = board',
+    );
     if (!inRun) this.countdown.hidden = true;
+    this.gestureBar = null;
+    this.handsSince = this.wideSince = 0;
+    this.quietUntil = performance.now() + GESTURE_QUIET_MS;
     this.hud.setTracking(null);
     if (this.mode === 'camera' && inRun) {
       if (this.save.settings.showPreview) this.hud.previewSlot.append(this.body.preview.element);
@@ -221,6 +276,18 @@ export class App {
     if (phase === 'countdown') {
       if (this.mode === 'camera' && this.body.state) this.game.alignLane(this.body.state.zone + 1);
       this.show(null);
+    } else if (phase === 'revive') {
+      this.show(
+        reviveScreen(
+          this.game.reviveSecondsLeft,
+          this.click(() => void this.game.revive()),
+          this.click(() => this.game.giveUp()),
+          this.mode === 'camera'
+            ? this.gesturePrompt('Raise BOTH hands: play again', 'Arms straight out (T shape): continue')
+            : null,
+        ),
+        'dim',
+      );
     } else if (phase === 'paused') {
       this.countdown.hidden = true;
       this.showPause();
@@ -236,6 +303,22 @@ export class App {
     void this.countdown.offsetWidth; // restart the animation
     this.countdown.classList.add('pop');
     if (n <= 0) setTimeout(() => (this.countdown.hidden = true), 700);
+  }
+
+  /** Camera runs: show the player themselves and the move that restarts. */
+  private gesturePrompt(main: string, extra?: string): HTMLElement {
+    const bar = h('i');
+    const box = h(
+      'div',
+      { class: 'gesture' },
+      h('strong', {}, `🙌 ${main}`),
+      h('span', {}, 'Hold for one second. No need to touch the screen.'),
+      h('div', { class: 'progress' }, bar),
+      extra ? h('span', {}, `↔️ ${extra}`) : null,
+      this.body.preview.element,
+    );
+    this.gestureBar = bar;
+    return box;
   }
 
   private showPause(): void {
@@ -271,7 +354,7 @@ export class App {
       mode: this.mode,
       date: new Date().toISOString(),
     });
-    const note = h('p', { class: 'hint', role: 'status' }, this.mode === 'camera' ? 'Hold both hands up to run again.' : '');
+    const note = h('p', { class: 'hint', role: 'status' });
     const stat = (label: string, value: string) => h('div', { class: 'stat' }, h('span', {}, label), h('b', {}, value));
     const share = async () => {
       const text = `I scored ${s.score.toLocaleString()} and ran ${distance} m in KinetiRail!`;
@@ -289,6 +372,7 @@ export class App {
       panel(
         isBest && previousBest > 0 ? 'New personal best!' : 'Run over',
         h('div', { class: 'final' }, s.score.toLocaleString()),
+        this.mode === 'camera' ? this.gesturePrompt('Raise BOTH hands to play again') : null,
         h(
           'div',
           { class: 'stats' },
@@ -296,6 +380,7 @@ export class App {
           stat('Coins', `${s.coins}`),
           stat('Personal best', this.save.best.toLocaleString()),
         ),
+        missionList(this.save.progress),
         h(
           'div',
           { class: 'stack' },
@@ -315,17 +400,7 @@ export class App {
     this.calibration?.update(s);
     this.game.jogging = this.mode === 'camera' && s.jogging;
 
-    // Hands-free confirm: hold both hands up on setup, pause or game over.
-    if (!s.handsUp) {
-      this.handsSince = 0;
-      this.handsUsed = false;
-    } else if (!this.handsSince) this.handsSince = now;
-    else if (!this.handsUsed && now - this.handsSince > HANDS_HOLD_MS) {
-      this.handsUsed = true;
-      if (this.calibration && s.calibrated) this.startRun('camera');
-      else if (this.mode === 'camera' && phase === 'paused') this.game.resume();
-      else if (this.mode === 'camera' && phase === 'over') this.startRun('camera');
-    }
+    this.handGestures(s, now, phase);
 
     if (this.mode !== 'camera') return;
     const tracked = s.status === 'tracking' && s.calibrated;
@@ -352,6 +427,47 @@ export class App {
     }
   }
 
+  /**
+   * Hands-free menus: both hands up starts, resumes or retries; a T shape
+   * accepts the continue offer. During a run, hands up deploys the Glide Board.
+   */
+  private handGestures(s: RecognitionState, now: number, phase: Phase): void {
+    const quiet = now < this.quietUntil;
+    const wide = !quiet && s.armsWide && phase === 'revive' && this.mode === 'camera';
+    this.wideSince = wide ? this.wideSince || now : 0;
+    if (wide && now - this.wideSince > HANDS_HOLD_MS) {
+      this.wideSince = 0;
+      this.game.revive();
+      return;
+    }
+
+    if (!s.handsUp || quiet) {
+      this.handsSince = 0;
+      this.handsUsed = false;
+    } else if (!this.handsSince) this.handsSince = now;
+    const held = this.handsSince ? now - this.handsSince : 0;
+    if (this.gestureBar) this.gestureBar.style.width = `${Math.min(100, (held / HANDS_HOLD_MS) * 100)}%`;
+    if (!held || this.handsUsed) return;
+
+    if (phase === 'running' && this.mode === 'camera') {
+      if (held > 350) {
+        this.handsUsed = true;
+        this.input.emit('board', 'body');
+      }
+      return;
+    }
+    if (held <= HANDS_HOLD_MS) return;
+    this.handsUsed = true;
+    if (this.calibration && s.calibrated) this.startRun('camera');
+    else if (this.mode !== 'camera') return;
+    else if (phase === 'paused') this.game.resume();
+    else if (phase === 'over') this.startRun('camera');
+    else if (phase === 'revive') {
+      this.game.giveUp(); // records the score and banks the coins first
+      this.startRun('camera');
+    }
+  }
+
   private onCameraLost(): void {
     this.body.stop();
     if (this.calibration) this.showCalibration();
@@ -359,7 +475,6 @@ export class App {
       // Carry the run on with manual controls.
       this.mode = 'manual';
       this.game.pause();
-      this.hud.pad.hidden = false;
     }
   }
 

@@ -30,6 +30,8 @@ export interface RecognitionState {
   crouching: boolean;
   /** Both wrists above the head: a hands-free "OK" on menu screens. */
   handsUp: boolean;
+  /** Arms straight out to the sides (a T shape). */
+  armsWide: boolean;
   commands: Command[];
 }
 
@@ -53,6 +55,8 @@ export class MovementRecognizer {
   private handUpArmed = true;
   private armsOutFrames = 0;
   private armsOutArmed = true;
+  private previous: { x: number; rise: number; time: number } | null = null;
+  private recentreNext = false;
 
   constructor(public options: RecognizerOptions) {}
 
@@ -67,6 +71,11 @@ export class MovementRecognizer {
     this.resetGestures();
   }
 
+  /** Treat where the player now stands as the middle lane (used on retry). */
+  recentre(): void {
+    this.recentreNext = true;
+  }
+
   /** Clear gesture state but keep calibration (call when a run starts). */
   resetGestures(): void {
     this.lane.reset();
@@ -76,6 +85,7 @@ export class MovementRecognizer {
     this.fx.reset();
     this.fShoulder.reset();
     this.fHip.reset();
+    this.previous = null;
     this.handUpFrames = this.armsOutFrames = 0;
     this.handUpArmed = this.armsOutArmed = true;
     this.jumpBlockedUntil = this.slideBlockedUntil = 0;
@@ -96,6 +106,7 @@ export class MovementRecognizer {
         this.fx.reset();
         this.fShoulder.reset();
         this.fHip.reset();
+        this.previous = null;
       }
       return this.state(status, progress, jogging, commands);
     }
@@ -116,19 +127,34 @@ export class MovementRecognizer {
     }
 
     const n = this.neutral;
+    if (this.recentreNext) {
+      this.recentreNext = false;
+      n.centerX = f.centerX;
+      this.fx.reset();
+      this.previous = null;
+    }
     const x = this.fx.filter((f.centerX - n.centerX) / n.torso, frame.time);
     const shoulderRise = this.fShoulder.filter((n.shoulderY - f.shoulderY) / n.torso, frame.time);
     const hipRise = this.fHip.filter((n.hipY - f.hipY) / n.torso, frame.time);
 
+    // Speed from raw frames, so early triggers are not delayed by smoothing.
+    const rawX = (f.centerX - n.centerX) / n.torso;
+    const rawRise = Math.min(n.shoulderY - f.shoulderY, n.hipY - f.hipY) / n.torso;
+    const dt = this.previous ? (frame.time - this.previous.time) / 1000 : 0;
+    const usable = dt > 0.005 && dt < 0.4;
+    const vx = usable ? (rawX - this.previous!.x) / dt : 0;
+    const vRise = usable ? (rawRise - this.previous!.rise) / dt : 0;
+    this.previous = { x: rawX, rise: rawRise, time: frame.time };
+
     // Camera images are unmirrored: the player's right is image-left.
     const sign = this.options.swapSides ? 1 : -1;
-    const steps = this.lane.update(x * sign, this.options.laneSensitivity);
+    const steps = this.lane.update(x * sign, this.options.laneSensitivity, vx * sign);
     for (let i = 0; i < Math.abs(steps); i++) commands.push(steps > 0 ? 'right' : 'left');
 
     if (
       !this.options.slideWithArms &&
       frame.time >= this.slideBlockedUntil &&
-      this.slide.update(-hipRise, -shoulderRise, frame.time, this.options.slideSensitivity)
+      this.slide.update(-hipRise, -shoulderRise, frame.time, this.options.slideSensitivity, -vRise)
     ) {
       commands.push('slide');
     }
@@ -138,7 +164,7 @@ export class MovementRecognizer {
     if (
       !this.options.jumpWithHand &&
       frame.time >= this.jumpBlockedUntil &&
-      this.jump.update(hipRise, shoulderRise, frame.time, this.options.jumpSensitivity)
+      this.jump.update(hipRise, shoulderRise, frame.time, this.options.jumpSensitivity, vRise)
     ) {
       commands.push('jump');
       this.slideBlockedUntil = frame.time + 600; // ignore the landing dip
@@ -150,11 +176,7 @@ export class MovementRecognizer {
     if (!this.slide.crouching) jogging = this.run.update((hipRise + shoulderRise) / 2, frame.time);
 
     this.adaptNeutral(f, x, hipRise, shoulderRise);
-    return this.state(status, progress, jogging, commands, this.bothHandsUp(f));
-  }
-
-  private bothHandsUp(f: BodyFeatures): boolean {
-    return [f.leftWrist, f.rightWrist].every((w) => w.visible && w.y < f.noseY - f.torso * 0.1);
+    return this.state(status, progress, jogging, commands, f.armsUp[0] && f.armsUp[1], this.wideArms(f));
   }
 
   private handRaised(f: BodyFeatures): boolean {
@@ -166,12 +188,16 @@ export class MovementRecognizer {
     return true;
   }
 
-  private armsOut(f: BodyFeatures): boolean {
+  private wideArms(f: BodyFeatures): boolean {
     const wide = (w: BodyFeatures['leftWrist']) =>
       w.visible &&
       Math.abs(w.x - f.centerX) > f.shoulderWidth * 1.15 &&
       Math.abs(w.y - f.shoulderY) < f.torso * 0.45;
-    const out = wide(f.leftWrist) && wide(f.rightWrist);
+    return wide(f.leftWrist) && wide(f.rightWrist);
+  }
+
+  private armsOut(f: BodyFeatures): boolean {
+    const out = this.wideArms(f);
     this.armsOutFrames = out ? this.armsOutFrames + 1 : 0;
     if (!out) this.armsOutArmed = true;
     if (!this.armsOutArmed || this.armsOutFrames < 3) return false;
@@ -196,6 +222,7 @@ export class MovementRecognizer {
     jogging: boolean,
     commands: Command[],
     handsUp = false,
+    armsWide = false,
   ): RecognitionState {
     return {
       status,
@@ -205,6 +232,7 @@ export class MovementRecognizer {
       zone: this.lane.zone,
       crouching: this.slide.crouching,
       handsUp,
+      armsWide,
       commands,
     };
   }

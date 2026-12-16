@@ -6,7 +6,8 @@ import { rand } from '../Textures';
 import { Builder, glowMat, std } from './Builder';
 
 export const SEGMENT_LENGTH = 40;
-export type SegmentTheme = 'station' | 'tunnel';
+export type SegmentTheme = 'station' | 'tunnel' | 'city';
+export const SKY: Record<SegmentTheme, number> = { station: 0x0b0d1d, tunnel: 0x070812, city: 0x74b4f2 };
 
 const L = SEGMENT_LENGTH;
 
@@ -138,11 +139,50 @@ export class EnvironmentModels {
     // Hanging wayfinding sign.
     const signZ = -18 - variant * 4;
     const mat = this.signs[variant % this.signs.length];
-    b.box(4.3, 1.14, 0.12, m.steel, [0, 5.35, signZ]);
-    b.add(new THREE.PlaneGeometry(4.15, 1.0), mat, [0, 5.35, signZ + 0.075]);
-    for (const x of [-1.6, 1.6]) b.cyl(0.035, 0.035, 0.9, m.steel, [x, 6.3, signZ]);
+    b.box(4.3, 1.14, 0.12, m.steel, [0, 6.0, signZ]);
+    b.add(new THREE.PlaneGeometry(4.15, 1.0), mat, [0, 6.0, signZ + 0.075]);
+    for (const x of [-1.6, 1.6]) b.cyl(0.035, 0.035, 0.9, m.steel, [x, 6.65, signZ]);
     for (const s of [-1, 1]) {
       b.add(new THREE.PlaneGeometry(3.4, 0.85), mat, [s * 9.28, 4.95, -14 - variant * 3], [0, (-s * Math.PI) / 2, 0]);
+    }
+  }
+
+  private facades = ['#e8815c', '#f2c14e', '#5fb7a8', '#8a78d6', '#e06c9f'].map((base) => {
+    const map = Tex.facade(base);
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.8 });
+  });
+  private brick = new THREE.MeshStandardMaterial({ map: Tex.tiles('#b0573f', '#6d3428', '#c96a4a', [16, 1]), roughness: 0.85 });
+  private leaf = std(0x3f9b55, 0.85);
+
+  /** Open-air cutting through town: walls, painted blocks, trees and footbridges. */
+  private city(b: Builder, variant: number): void {
+    const m = this.m;
+    for (const s of [-1, 1]) {
+      b.box(0.5, 2.0, L, this.brick, [s * 5.2, 0.85, -L / 2]);
+      b.box(0.7, 0.18, L, m.edge, [s * 5.2, 1.9, -L / 2]);
+      b.box(4, 0.1, L, m.platform, [s * 7.4, 1.6, -L / 2]);
+      let z = -1;
+      for (let i = 0; i < 4; i++) {
+        const k = (i * 2 + variant + (s > 0 ? 1 : 0)) % this.facades.length;
+        const h = 6 + ((i * 7 + variant * 5 + (s > 0 ? 3 : 0)) % 8);
+        const d = 8.4;
+        b.box(5, h, d, this.facades[k], [s * (11.6 + (i % 2) * 1.4), h / 2 + 1, z - d / 2]);
+        b.box(5.4, 0.3, d + 0.3, m.sleeper, [s * (11.6 + (i % 2) * 1.4), h + 1.15, z - d / 2]);
+        z -= L / 4;
+      }
+      for (let i = 0; i < 3; i++) {
+        const tz = -7 - i * 13 - (s > 0 ? 4 : 0);
+        b.cyl(0.14, 0.18, 1.4, m.sleeper, [s * 7.2, 2.3, tz]);
+        b.add(new THREE.IcosahedronGeometry(1.05, 1), this.leaf, [s * 7.2, 3.6, tz]);
+        b.cyl(0.07, 0.09, 4.6, m.steel, [s * 5.6, 3.9, tz - 6]);
+        b.box(0.5, 0.18, 0.3, m.lamp, [s * 5.35, 6.2, tz - 6]);
+      }
+    }
+    if (variant === 1) {
+      b.box(12, 0.45, 2.4, m.column, [0, 6.9, -20]);
+      for (let x = -5.5; x <= 5.5; x += 1.1) b.box(0.1, 0.8, 0.1, m.steel, [x, 7.5, -18.9]);
+      b.box(12, 0.1, 0.1, m.steel, [0, 7.9, -18.9]);
+      for (const s of [-1, 1]) b.box(0.5, 6.9, 0.8, m.edge, [s * 5.6, 3.45, -20]);
     }
   }
 
@@ -150,6 +190,7 @@ export class EnvironmentModels {
     const b = new Builder();
     this.track(b);
     if (theme === 'tunnel') this.tunnel(b);
+    else if (theme === 'city') this.city(b, variant);
     else this.station(b, variant);
     const group = b.build({ receive: true });
     group.userData.theme = theme;

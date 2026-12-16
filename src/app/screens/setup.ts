@@ -1,4 +1,5 @@
 /** Mode choice, camera permission, calibration and movement test. */
+import { cameraAlreadyAllowed } from '../../camera/CameraManager';
 import type { RecognitionState } from '../../recognition/MovementRecognizer';
 import type { ControlMode } from '../../storage/SaveManager';
 import type { BodyControl } from '../BodyControl';
@@ -25,7 +26,7 @@ export function modeScreen(actions: SetupActions, preferred: ControlMode): HTMLE
       'div',
       { class: 'modes' },
       card('camera', 'Body control', 'Your camera watches you jog, lean, hop and duck. Video never leaves this device.'),
-      card('manual', 'Keys or touch', 'Arrows / WASD on a computer, swipes and buttons on a phone. No camera needed.'),
+      card('manual', 'Keys or touch', 'Arrows / WASD on a computer, swipes on a phone. No camera needed.'),
     ),
     button('Back', actions.back),
   );
@@ -95,6 +96,14 @@ export class CalibrationScreen {
       ),
     );
     if (body.running) this.ready();
+    else void this.autoEnable();
+  }
+
+  /** Permission given earlier: show the camera without another button press. */
+  private async autoEnable(): Promise<void> {
+    if (!(await cameraAlreadyAllowed()) || this.closed || this.enableBtn.disabled) return;
+    this.enableBtn.hidden = true;
+    await this.enable();
   }
 
   private ready(): void {
@@ -123,6 +132,7 @@ export class CalibrationScreen {
       this.status.textContent = `${(err as Error).message} You can still play with keys or touch.`;
       this.status.classList.add('bad');
       this.enableBtn.disabled = false;
+      this.enableBtn.hidden = false;
     }
   }
 
@@ -146,6 +156,6 @@ export class CalibrationScreen {
     this.bar.style.width = `${Math.round(s.calibrationProgress * 100)}%`;
     this.startBtn.disabled = !s.calibrated;
     if (s.jogging) this.checks.jog.classList.add('done');
-    for (const c of s.commands) if (c !== 'pause') this.checks[c].classList.add('done');
+    for (const c of s.commands) if (c !== 'pause' && c !== 'board') this.checks[c].classList.add('done');
   }
 }

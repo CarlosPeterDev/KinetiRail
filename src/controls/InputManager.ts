@@ -1,5 +1,5 @@
 /** The single command vocabulary shared by keyboard, touch and body control. */
-export type Command = 'left' | 'right' | 'jump' | 'slide' | 'pause';
+export type Command = 'left' | 'right' | 'jump' | 'slide' | 'board' | 'pause';
 export type CommandSource = 'keyboard' | 'touch' | 'body';
 export type CommandListener = (command: Command, source: CommandSource) => void;
 

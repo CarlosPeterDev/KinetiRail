@@ -2,6 +2,23 @@ export type Facing = 'user' | 'environment';
 
 export class CameraError extends Error {}
 
+/** True when the browser will open the camera without asking again. */
+export async function cameraAlreadyAllowed(): Promise<boolean> {
+  try {
+    const { state } = await navigator.permissions.query({ name: 'camera' as PermissionName });
+    if (state !== 'prompt') return state === 'granted';
+  } catch {
+    /* this browser cannot be asked about the camera */
+  }
+  try {
+    // Device names are only revealed once access has been granted.
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.some((d) => d.kind === 'videoinput' && d.label !== '');
+  } catch {
+    return false;
+  }
+}
+
 /** Owns the MediaStream. Video stays on this device; nothing is uploaded. */
 export class CameraManager {
   readonly video: HTMLVideoElement;

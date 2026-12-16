@@ -213,3 +213,21 @@ export const glowSprite = () =>
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 64, 64);
   });
+
+/** A building front with rows of windows. */
+export const facade = (base: string) =>
+  canvasTexture(256, 512, (ctx, w, h) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, w, h);
+    speckle(ctx, w, h, 900, 3, 0.07);
+    for (let y = 30; y < h - 40; y += 66) {
+      for (let x = 20; x < w - 40; x += 58) {
+        ctx.fillStyle = '#f7ead2';
+        ctx.fillRect(x - 3, y - 3, 40, 46);
+        ctx.fillStyle = rand() < 0.25 ? '#ffd98a' : '#31506f';
+        ctx.fillRect(x, y, 34, 40);
+        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        ctx.fillRect(x + 3, y + 3, 10, 34);
+      }
+    }
+  });

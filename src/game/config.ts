@@ -36,3 +36,9 @@ export const TUNING: Record<'manual' | 'camera', Tuning> = {
     forgiveness: 0.18,
   },
 };
+
+/** Height of a train roof, and the ramp that leads up onto some of them. */
+export const ROOF_HEIGHT = 3.25;
+export const RAMP_LENGTH = 7;
+export const FLY_HEIGHT = 3.9;
+export const SPRING_JUMP_HEIGHT = 4;

@@ -15,11 +15,11 @@ export class TrackManager {
   constructor(models = new EnvironmentModels()) {
     const pools = (theme: SegmentTheme) =>
       [0, 1, 2].map((v) => new Pool(() => models.create(theme, v)));
-    this.pools = { station: pools('station'), tunnel: pools('tunnel') };
+    this.pools = { station: pools('station'), tunnel: pools('tunnel'), city: pools('city') };
     const portal = models.portal();
     this.portals = new Pool(() => portal.clone());
     // Build everything up front so no hitch happens mid-run.
-    for (const theme of ['station', 'tunnel'] as const) {
+    for (const theme of ['station', 'tunnel', 'city'] as const) {
       for (const pool of this.pools[theme]) {
         const made = [pool.acquire(), pool.acquire()];
         made.forEach((m) => pool.release(m));
@@ -28,7 +28,12 @@ export class TrackManager {
   }
 
   private theme(index: number): SegmentTheme {
-    return Math.floor(Math.max(0, index) / RUN_LENGTH) % 2 === 0 ? 'station' : 'tunnel';
+    const cycle = ['city', 'station', 'tunnel', 'station'] as const;
+    return cycle[Math.floor(Math.max(0, index) / RUN_LENGTH) % cycle.length];
+  }
+
+  themeAt(distance: number): SegmentTheme {
+    return this.theme(Math.floor((distance + 12) / SEGMENT_LENGTH));
   }
 
   update(distance: number): void {
@@ -48,7 +53,8 @@ export class TrackManager {
       const theme = this.theme(i);
       const variant = ((i % 3) + 3) % 3;
       const mesh = this.pools[theme][variant].acquire();
-      const portal = theme !== this.theme(i - 1) ? this.portals.acquire() : null;
+      const before = this.theme(i - 1);
+      const portal = theme !== before && (theme === 'tunnel' || before === 'tunnel') ? this.portals.acquire() : null;
       this.group.add(mesh);
       if (portal) this.group.add(portal);
       this.live.push({ index: i, mesh, portal, variant });

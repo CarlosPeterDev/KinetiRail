@@ -153,6 +153,17 @@ export class AudioManager {
     });
   }
 
+  powerUp(): void {
+    this.play((t) => [72, 76, 79, 84].forEach((n, i) => this.tone(this.sfx, hz(n), t + i * 0.055, 0.18, 'square', 0.1)));
+  }
+
+  stumble(): void {
+    this.play((t) => {
+      this.hiss(this.sfx, t, 0.25, 0.5, 'lowpass', 1400, 150);
+      this.tone(this.sfx, 520, t + 0.05, 0.35, 'sawtooth', 0.12, 260);
+    });
+  }
+
   countdown(final: boolean): void {
     this.play((t) => this.tone(this.sfx, final ? 988 : 494, t, final ? 0.45 : 0.18, 'square', 0.18));
   }

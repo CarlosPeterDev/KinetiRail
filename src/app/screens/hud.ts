@@ -1,8 +1,8 @@
+import { POWER_INFO, type TimedKind } from '../../game/PowerUps';
 import { button, h } from '../dom';
 
 export class Hud {
   readonly element: HTMLElement;
-  readonly pad: HTMLElement;
   readonly previewSlot = h('div', { class: 'preview-slot' });
   private score = h('b', {}, '0');
   private distance = h('b', {}, '0 m');
@@ -10,17 +10,14 @@ export class Hud {
   private speed = h('b', {}, '0');
   private tracking = h('div', { class: 'tracking', role: 'status', hidden: true });
   private last = '';
+  private lastPowers = '';
+  private powers = h('div', { class: 'powers' });
+  private boards = h('div', { class: 'boards' });
+  private toasts = h('div', { class: 'toasts', role: 'status' });
+  private hint = h('div', { class: 'swipe-hint', hidden: true });
 
   constructor(pause: () => void) {
     const stat = (label: string, value: HTMLElement, cls = '') => h('div', { class: `stat ${cls}` }, h('span', {}, label), value);
-    const key = (cmd: string, glyph: string, label: string) =>
-      h('button', { type: 'button', class: 'pad-btn', 'data-cmd': cmd, 'aria-label': label }, glyph);
-    this.pad = h(
-      'div',
-      { class: 'pad' },
-      h('div', {}, key('left', '◀', 'Move left'), key('right', '▶', 'Move right')),
-      h('div', {}, key('slide', '▼', 'Slide'), key('jump', '▲', 'Jump')),
-    );
     this.element = h(
       'div',
       { class: 'hud', hidden: true },
@@ -35,7 +32,10 @@ export class Hud {
       button('❚❚', pause, 'pause', { 'aria-label': 'Pause' }),
       this.tracking,
       this.previewSlot,
-      this.pad,
+      this.powers,
+      this.boards,
+      this.toasts,
+      this.hint,
     );
   }
 
@@ -45,6 +45,35 @@ export class Hud {
     if (joined === this.last) return;
     this.last = joined;
     [this.score.textContent, this.distance.textContent, this.coins.textContent, this.speed.textContent] = values;
+  }
+
+  setPowers(list: { kind: TimedKind; seconds: number }[], boards: number, multiplier: number): void {
+    const chips = list.map((p) => `${p.kind}:${Math.ceil(p.seconds)}`).join();
+    const joined = `${chips}|${boards}|${multiplier}`;
+    if (joined === this.lastPowers) return;
+    this.lastPowers = joined;
+    this.powers.replaceChildren(
+      ...list.map((p) =>
+        h(
+          'div',
+          { class: 'chip', style: `--chip:#${POWER_INFO[p.kind].color.toString(16).padStart(6, '0')}` },
+          `${POWER_INFO[p.kind].name} ${Math.ceil(p.seconds)}s`,
+        ),
+      ),
+    );
+    this.boards.textContent = `×${multiplier} score · ${boards} board${boards === 1 ? '' : 's'}`;
+  }
+
+  toast(text: string): void {
+    const el = h('div', { class: 'toast' }, text);
+    this.toasts.append(el);
+    while (this.toasts.childElementCount > 3) this.toasts.firstElementChild!.remove();
+    setTimeout(() => el.remove(), 2200);
+  }
+
+  showHint(text: string | null): void {
+    this.hint.hidden = text === null;
+    if (text !== null) this.hint.textContent = text;
   }
 
   setTracking(text: string | null, good = false): void {

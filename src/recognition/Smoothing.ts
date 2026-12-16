@@ -5,8 +5,8 @@ export class OneEuro {
   private t = 0;
 
   constructor(
-    private minCutoff = 2.0,
-    private beta = 4.0,
+    private minCutoff = 4.0,
+    private beta = 8.0,
     private dCutoff = 1.0,
   ) {}
 

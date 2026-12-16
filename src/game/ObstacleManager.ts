@@ -5,7 +5,9 @@
  * Fairness rule: each row has one "safe lane" that shifts at most one lane per
  * row, never holds a train, and rows are separated by a speed-scaled gap.
  */
+import { RAMP_LENGTH, ROOF_HEIGHT } from './config';
 import type { DifficultyManager } from './DifficultyManager';
+import type { PickupKind } from './PowerUps';
 
 export type ObstacleKind = 'barrier' | 'gate' | 'train';
 
@@ -20,6 +22,8 @@ export interface Obstacle {
   /** Player distance at which a rushing train starts to move. */
   trigger: number;
   variant: number;
+  /** A ramp in front of this train leads onto its roof. */
+  ramp: boolean;
 }
 
 export interface CoinSpot {
@@ -28,7 +32,14 @@ export interface CoinSpot {
   y: number;
 }
 
+export interface PickupSpot {
+  kind: PickupKind;
+  lane: number;
+  at: number;
+}
+
 export interface Row {
+  pickup: PickupSpot | null;
   obstacles: Obstacle[];
   coins: CoinSpot[];
   safeLane: number;
@@ -44,6 +55,7 @@ export class ObstacleManager {
   private safeLane = 1;
   private nextId = 1;
   private keepClear = -1;
+  private nextPickup = 0;
 
   constructor(
     private difficulty: DifficultyManager,
@@ -58,6 +70,7 @@ export class ObstacleManager {
     this.safeLane = 1;
     this.keepClear = -1;
     this.nextAt = 45; // a quiet opening stretch
+    this.nextPickup = 110;
   }
 
   private int(n: number): number {
@@ -109,6 +122,7 @@ export class ObstacleManager {
         rush: 0,
         trigger: 0,
         variant: this.int(3),
+        ramp: false,
       };
       const canRush =
         kind === 'train' && lane !== previousSafe && blockedByRush === -1 && this.keepClear === -1 && level > 0.12;
@@ -120,7 +134,11 @@ export class ObstacleManager {
         this.keepClear = lane;
         rowLength = Math.max(rowLength, o.length / (1 + RUSH));
       } else {
-        rowLength = Math.max(rowLength, o.length);
+        if (kind === 'train' && lane !== safe && this.random() < 0.4) {
+          o.ramp = true;
+          o.at += RAMP_LENGTH;
+        }
+        rowLength = Math.max(rowLength, o.length + (o.ramp ? RAMP_LENGTH : 0));
       }
       obstacles.push(o);
       this.obstacles.push(o);
@@ -137,8 +155,34 @@ export class ObstacleManager {
       coins.push({ lane: safe, at, y: 0.5 });
     }
 
+    for (const o of obstacles) {
+      if (!o.ramp) continue;
+      // Reward for taking the high road.
+      for (let z = 2; z < o.length - 1; z += 2.2) coins.push({ lane: o.lane, at: o.at + z, y: ROOF_HEIGHT + 0.9 });
+    }
+
+    let pickup: PickupSpot | null = null;
+    if (at >= this.nextPickup) {
+      const r = this.random();
+      const kind: PickupKind =
+        r < 0.2 ? 'magnet' : r < 0.4 ? 'double' : r < 0.57 ? 'springs' : r < 0.72 ? 'jetpack' : r < 0.86 ? 'board' : 'box';
+      pickup = { kind, lane: safe, at: at - Math.max(3, gap * 0.55) };
+      this.nextPickup = at + 170 + this.random() * 160;
+    }
+
     this.nextAt = at + rowLength + gap;
-    return { obstacles, coins, safeLane: safe };
+    return { obstacles, coins, pickup, safeLane: safe };
+  }
+
+  /** Removes everything in a stretch of track (after a revive or a broken board). */
+  clear(from: number, to: number, distance: number): Obstacle[] {
+    const inside = (o: Obstacle) => {
+      const front = ObstacleManager.position(o, distance);
+      return front - (o.ramp ? RAMP_LENGTH : 0) < to && front + o.length > from;
+    };
+    const gone = this.obstacles.filter(inside);
+    this.obstacles = this.obstacles.filter((o) => !inside(o));
+    return gone;
   }
 
   /** Drops obstacles that are fully behind the player. */

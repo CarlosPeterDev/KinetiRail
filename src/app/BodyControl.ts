@@ -33,7 +33,7 @@ export class BodyControl {
     this.tracker.start(this.camera.video);
   }
 
-  /** Asks for permission (only ever called from a button press). */
+  /** Opens the camera: from a button press, or straight away if already allowed. */
   async enable(): Promise<void> {
     await this.camera.start();
     await this.tracker.load();
