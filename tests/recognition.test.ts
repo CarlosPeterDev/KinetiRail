@@ -147,3 +147,60 @@ describe('early triggers', () => {
     expect(hold(20000, () => ({ x: 0.5 + rnd() * 0.008, lift: rnd() * 0.04 })).commands).toEqual([]);
   });
 });
+
+describe('guided lane calibration', () => {
+  const run = (leftX: number, rightX: number) => {
+    const g = rig().calibrated();
+    g.r.startGuide();
+    expect(g.hold(1500).last.guide).toMatchObject({ step: 'center', count: 2 });
+    expect(g.hold(1800).last.guide?.step).toBe('left');
+    // Not there yet: no countdown.
+    expect(g.hold(800).last.guide).toMatchObject({ problem: 'closer', count: null });
+    expect(g.hold(3300, { x: leftX }).last.guide?.step).toBe('right');
+    expect(g.hold(800, { x: leftX }).last.guide?.problem).toBe('closer');
+    g.hold(3300, { x: rightX });
+    expect(g.r.guiding).toBe(false);
+    expect(g.r.spots).not.toBeNull();
+    return g;
+  };
+
+  it('records three spots and then uses them as the lanes', () => {
+    const { hold } = run(0.72, 0.28);
+    expect(hold(1500).commands).toEqual(['left']); // walking back to the middle
+    // A short step, well under halfway to the spot, stays in the middle.
+    expect(hold(800, { x: 0.57 }).commands).toEqual([]);
+    expect(hold(800, { x: 0.7 }).commands).toEqual(['left']);
+    expect(hold(800).commands).toEqual(['right']);
+    expect(hold(800, { x: 0.3 }).commands).toEqual(['right']);
+  });
+
+  it('learns the direction from the player, so mirrored feeds work', () => {
+    const { hold } = run(0.28, 0.72);
+    hold(1500);
+    expect(hold(800, { x: 0.3 }).commands).toEqual(['left']);
+  });
+
+  it('can be skipped', () => {
+    const { r, hold } = rig().calibrated();
+    r.startGuide();
+    r.cancelGuide();
+    expect(r.spots).toBeNull();
+    expect(hold(800, { x: 0.62 }).commands).toEqual(['left']);
+  });
+});
+
+describe('running with the body', () => {
+  it('stops being "running" within a second of standing still', () => {
+    const { hold } = rig().calibrated();
+    expect(hold(3000, (e) => ({ lift: Math.sin((e / 1000) * Math.PI * 2 * 2.6) * 0.07 })).last.jogging).toBe(true);
+    expect(hold(900).last.jogging).toBe(false);
+  });
+
+  it('does not read hard jogging as jumping, but still sees a real hop', () => {
+    const { hold } = rig().calibrated();
+    const bounce = (e: number) => ({ lift: Math.sin((e / 1000) * Math.PI * 2 * 2.6) * 0.11 });
+    hold(1500, bounce);
+    expect(hold(3000, bounce).commands).toEqual([]);
+    expect(hold(400, { lift: 0.4 }).commands).toEqual(['jump']);
+  });
+});

@@ -1,4 +1,5 @@
-const WINDOW_MS = 1600;
+const WINDOW_MS = 1300;
+const STILL_MS = 500; // no bounce for this long means the player stopped
 const SWING = 0.028; // torso lengths, peak-to-trough
 const MIN_REVERSALS = 3;
 
@@ -30,6 +31,7 @@ export class RunDetector {
       this.extreme = height;
     }
     while (this.reversals.length && time - this.reversals[0] > WINDOW_MS) this.reversals.shift();
-    return this.reversals.length >= MIN_REVERSALS;
+    const last = this.reversals[this.reversals.length - 1];
+    return this.reversals.length >= MIN_REVERSALS && time - last < STILL_MS;
   }
 }

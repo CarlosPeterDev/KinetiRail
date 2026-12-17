@@ -10,9 +10,10 @@ import { SceneManager } from '../rendering/SceneManager';
 import { SaveManager, type ControlMode, type Settings } from '../storage/SaveManager';
 import { BodyControl } from './BodyControl';
 import { button, h, panel } from './dom';
+import { GuideOverlay } from './screens/guide';
 import { Hud } from './screens/hud';
 import { aboutScreen, scoresScreen, tutorialScreen } from './screens/info';
-import { missionList, missionsScreen, reviveScreen, shopScreen } from './screens/meta';
+import { missionList, missionsScreen, reviveScreen, shopScreen, type Shop } from './screens/meta';
 import { settingsScreen } from './screens/settings';
 import { CalibrationScreen, modeScreen, type SetupActions } from './screens/setup';
 
@@ -39,6 +40,10 @@ export class App {
   private wideSince = 0;
   private quietUntil = 0;
   private gestureBar: HTMLElement | null = null;
+  private shop: Shop | null = null;
+  private guide: GuideOverlay | null = null;
+  /** Ask for lane calibration once each time the game is opened. */
+  private lanesOffered = false;
   private lostSince = 0;
   private backSince = 0;
   private pausedForTracking = false;
@@ -142,6 +147,9 @@ export class App {
   };
 
   private show(content: HTMLElement | null, kind = ''): void {
+    this.closeGuide();
+    this.shop?.close();
+    this.shop = null;
     this.calibration?.close();
     this.calibration = null;
     this.screen.className = `screen ${kind}`;
@@ -166,13 +174,16 @@ export class App {
     const menu = h(
       'nav',
       { class: 'menu', 'aria-label': 'Main menu' },
+      h('img', { class: 'app-icon', src: './favicon.svg', alt: '' }),
       h('h1', { class: 'logo' }, h('span', {}, 'Kineti'), h('em', {}, 'Rail')),
       h('p', { class: 'tagline' }, 'Your body is the controller.'),
       item('Play', () => this.showModes(), 'primary large'),
       item('Controls & tutorial', () => this.show(tutorialScreen(this.click(this.showMenu)))),
       item('Settings', () => this.showSettings(this.showMenu)),
       item('Shop', () => this.showShop()),
-      item('Missions', () => this.show(missionsScreen(this.save.progress, this.click(this.showMenu)))),
+      item('Missions', () =>
+        this.show(missionsScreen(this.save.progress, this.click(this.showMenu), () => this.audio.click())),
+      ),
       item('High scores', () => this.showScores()),
       item('About', () => this.show(aboutScreen(this.click(this.showMenu)))),
       document.fullscreenEnabled ? item('Toggle fullscreen', () => this.toggleFullscreen(), 'ghost') : null,
@@ -180,20 +191,13 @@ export class App {
     this.show(menu, 'menu-screen');
   };
 
-  private showShop(message = ''): void {
-    const scroll = this.screen.scrollTop;
-    const view = shopScreen(
-      this.save.progress,
-      this.click(this.showMenu),
-      (m) => {
-        this.audio.click();
-        this.game.applyOutfit();
-        this.showShop(m);
-      },
-      message,
-    );
-    this.show(view);
-    this.screen.scrollTop = scroll;
+  private showShop(): void {
+    const shop = shopScreen(this.save.progress, this.click(this.showMenu), () => {
+      this.audio.click();
+      this.game.applyOutfit();
+    });
+    this.show(shop.element);
+    this.shop = shop;
   }
 
   private showScores(): void {
@@ -208,6 +212,13 @@ export class App {
     start: (mode) => this.startRun(mode),
     back: () => this.showMenu(),
     settings: () => this.showSettings(() => this.showCalibration()),
+    runWithBody: () => this.save.settings.runWithBody,
+    setRunWithBody: (on) => this.change({ runWithBody: on }),
+    calibrateLanes: () => {
+      this.unlockAudio();
+      this.audio.click();
+      this.openGuide();
+    },
     setMode: (mode) => {
       this.unlockAudio();
       this.audio.click();
@@ -216,6 +227,54 @@ export class App {
       else this.startRun('manual');
     },
   };
+
+  private openGuide(): void {
+    this.closeGuide();
+    this.lanesOffered = true;
+    this.body.recognizer.startGuide();
+    this.guide = new GuideOverlay(
+      this.body.preview.element,
+      this.click(() => this.endGuide()),
+      () => !this.save.settings.muted,
+      (final) => this.audio.countdown(final),
+    );
+    this.screen.after(this.guide.element);
+  }
+
+  /** Skip, or finish: the setup screen gets its camera preview back. */
+  private endGuide(): void {
+    this.body.recognizer.cancelGuide();
+    this.closeGuide();
+    this.calibration?.restorePreview();
+    this.quietUntil = performance.now() + GESTURE_QUIET_MS;
+    this.handsSince = 0;
+  }
+
+  private closeGuide(): void {
+    if (!this.guide) return;
+    if (this.body.recognizer.guiding) this.body.recognizer.cancelGuide();
+    this.guide.remove();
+    this.guide = null;
+  }
+
+  private onGuide(s: RecognitionState, now: number): void {
+    if (s.guide) this.guide!.update(s.guide);
+    if (!this.body.recognizer.guiding) {
+      // Finished: say so, then hand the screen back.
+      this.guide!.update({ step: 'done', count: null, problem: 'none' });
+      this.audio.powerUp();
+      this.endGuide();
+      return;
+    }
+    if (!s.handsUp || now < this.quietUntil) this.handsSince = 0;
+    else if (!this.handsSince) this.handsSince = now;
+    const held = this.handsSince ? now - this.handsSince : 0;
+    this.guide!.showSkipProgress(held / HANDS_HOLD_MS);
+    if (held > HANDS_HOLD_MS) {
+      this.handsUsed = true;
+      this.endGuide();
+    }
+  }
 
   private showModes(): void {
     this.show(modeScreen(this.setupActions, this.save.settings.controlMode));
@@ -236,6 +295,8 @@ export class App {
     this.unlockAudio();
     this.mode = mode;
     this.pausedForTracking = false;
+    this.closeGuide();
+    this.game.runWithBody = this.save.settings.runWithBody;
     if (mode === 'manual') this.body.stop();
     else {
       this.body.recognizer.resetGestures();
@@ -380,6 +441,9 @@ export class App {
           stat('Coins', `${s.coins}`),
           stat('Personal best', this.save.best.toLocaleString()),
         ),
+        this.save.progress.finished.length
+          ? h('p', { class: 'status good' }, `Missions done: ${this.save.progress.finished.join(' · ')}`)
+          : null,
         missionList(this.save.progress),
         h(
           'div',
@@ -397,7 +461,10 @@ export class App {
   private onBody(s: RecognitionState): void {
     const now = performance.now();
     const phase = this.game.state.phase;
+    if (this.guide) return this.onGuide(s, now);
     this.calibration?.update(s);
+    // First visit since the game was opened: calibrate the lanes.
+    if (this.calibration && s.calibrated && !this.lanesOffered) return this.openGuide();
     this.game.jogging = this.mode === 'camera' && s.jogging;
 
     this.handGestures(s, now, phase);
@@ -406,7 +473,11 @@ export class App {
     const tracked = s.status === 'tracking' && s.calibrated;
     if (phase === 'running' || phase === 'countdown') {
       this.hud.setTracking(
-        tracked ? (s.jogging ? 'Jogging +50%' : 'Tracking') : 'Can’t see you — step into view',
+        !tracked
+          ? 'Can’t see you — step into view'
+          : this.save.settings.runWithBody
+            ? s.jogging ? 'Running' : '🏃 JOG TO RUN'
+            : s.jogging ? 'Jogging +50%' : 'Tracking',
         tracked,
       );
       if (tracked) this.lostSince = 0;

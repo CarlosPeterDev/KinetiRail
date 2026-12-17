@@ -18,6 +18,7 @@ export class BodyControl {
     this.recognizer = new MovementRecognizer(settings);
     this.tracker.onFrame = (frame) => {
       if (!this.camera.active) return;
+      this.recognizer.latencyMs = performance.now() - frame.time;
       const state = this.recognizer.process(frame);
       this.state = state;
       this.preview.draw(frame.landmarks, frame.aspect);
@@ -44,6 +45,7 @@ export class BodyControl {
     this.tracker.stop();
     try {
       await this.camera.switchCamera();
+      this.recognizer.clearSpots();
     } finally {
       // If switching failed, fall back to the default camera rather than going dark.
       if (!this.camera.active) await this.camera.start().catch(() => undefined);

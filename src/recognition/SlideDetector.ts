@@ -2,8 +2,8 @@ export const SLIDE_THRESHOLD = 0.32; // torso lengths of downward travel
 const REARM = 0.16;
 const COOLDOWN_MS = 500;
 const CONFIRM_FRAMES = 2;
-const FAST = 0.9; // torso lengths per second downward
-const EARLY = 0.7;
+const FAST = 0.7; // torso lengths per second downward
+const EARLY = 0.62;
 
 /** Fires once per crouch; the player must stand up again to re-arm it. */
 export class SlideDetector {

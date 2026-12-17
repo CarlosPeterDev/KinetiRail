@@ -61,7 +61,7 @@ export class Hud {
         ),
       ),
     );
-    this.boards.textContent = `×${multiplier} score · ${boards} board${boards === 1 ? '' : 's'}`;
+    this.boards.textContent = `×${+multiplier.toFixed(2)} score · ${boards} board${boards === 1 ? '' : 's'}`;
   }
 
   toast(text: string): void {

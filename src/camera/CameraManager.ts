@@ -56,7 +56,7 @@ export class CameraManager {
           ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: facing } }),
           width: { ideal: 640 },
           height: { ideal: 480 },
-          frameRate: { ideal: 30 },
+          frameRate: { ideal: 60 },
         },
       });
     } catch (err) {

@@ -1,80 +1,109 @@
 /** Everything that carries over between runs: coin bank, shop and missions. Pure logic. */
+import { KINDS, missionText, newHistory, nextMission, type Mission, type MissionHistory, type Stat } from './Missions';
 import type { TimedKind } from './PowerUps';
 
-export type Stat = 'coins' | 'distance' | 'jumps' | 'slides' | 'roof' | 'powerups' | 'leaps';
-export type Upgradable = Exclude<TimedKind, 'board'>;
+export { missionText, type Mission, type Stat };
 
-export interface Mission {
-  stat: Stat;
-  goal: number;
-  have: number;
-  /** True when the goal must be reached within a single run. */
-  oneRun: boolean;
-  done: boolean;
-}
+export type Upgradable = Exclude<TimedKind, 'board'>;
+export type Boost = 'headstart' | 'double' | 'magnet';
+export type Wardrobe = 'outfit' | 'trail' | 'deck';
 
 export interface ProgressData {
   bank: number;
-  level: number;
   missions: Mission[];
+  history: MissionHistory;
   outfits: string[];
   outfit: string;
+  trails: string[];
+  trail: string;
+  decks: string[];
+  deck: string;
   boards: number;
+  boosts: Record<Boost, number>;
+  /** Which boosts are used automatically when a run starts. */
+  equipped: Record<Boost, boolean>;
+  /** Stations built on your own metro line: each adds 2% score, forever. */
+  stations: number;
   upgrades: Record<Upgradable, number>;
   lastGift: string;
 }
 
 export const OUTFITS = [
   { id: 'nova', name: 'Nova', price: 0, jacket: 0x10b7c9, pants: 0x262a45, accent: 0x39f5ff },
-  { id: 'ember', name: 'Ember', price: 600, jacket: 0xe8503a, pants: 0x2b1d24, accent: 0xffb13d },
-  { id: 'jade', name: 'Jade', price: 1200, jacket: 0x1faa6b, pants: 0x1c2f33, accent: 0x9dff7a },
-  { id: 'violet', name: 'Midnight', price: 2500, jacket: 0x5b35b5, pants: 0x14122b, accent: 0xff4d9d },
-  { id: 'gold', name: 'Gold Line', price: 6000, jacket: 0xd9a520, pants: 0x2a2416, accent: 0xfff2a8 },
+  { id: 'ember', name: 'Ember', price: 3000, jacket: 0xe8503a, pants: 0x2b1d24, accent: 0xffb13d },
+  { id: 'jade', name: 'Jade', price: 7500, jacket: 0x1faa6b, pants: 0x1c2f33, accent: 0x9dff7a },
+  { id: 'rose', name: 'Blossom', price: 9000, jacket: 0xf078a8, pants: 0x3a2340, accent: 0xffd1e8 },
+  { id: 'violet', name: 'Midnight', price: 15000, jacket: 0x5b35b5, pants: 0x14122b, accent: 0xff4d9d },
+  { id: 'snow', name: 'Arctic', price: 24000, jacket: 0xeef3ff, pants: 0x3b5a8c, accent: 0x7fd4ff },
+  { id: 'gold', name: 'Gold Line', price: 40000, jacket: 0xd9a520, pants: 0x2a2416, accent: 0xfff2a8 },
 ] as const;
 
-export const BOARD_PRICE = 300;
-export const BOX_PRICE = 500;
-export const REVIVE_PRICE = 150;
-export const MAX_UPGRADE = 5;
-export const MAX_LEVEL = 30;
-export const MISSION_REWARD = 120;
-export const upgradePrice = (level: number) => 250 * (level + 1);
-
-const TEMPLATES: { stat: Stat; base: number; step: number; oneRun: boolean; text: (n: number) => string }[] = [
-  { stat: 'coins', base: 30, step: 20, oneRun: true, text: (n) => `Collect ${n} coins in one run` },
-  { stat: 'distance', base: 300, step: 200, oneRun: true, text: (n) => `Run ${n} m in one run` },
-  { stat: 'jumps', base: 10, step: 5, oneRun: false, text: (n) => `Jump ${n} times` },
-  { stat: 'slides', base: 8, step: 4, oneRun: false, text: (n) => `Slide ${n} times` },
-  { stat: 'roof', base: 40, step: 40, oneRun: false, text: (n) => `Run ${n} m on train roofs` },
-  { stat: 'powerups', base: 2, step: 1, oneRun: false, text: (n) => `Grab ${n} power-ups` },
-  { stat: 'leaps', base: 3, step: 2, oneRun: false, text: (n) => `Leap across two lanes ${n} times` },
+export const TRAILS = [
+  { id: 'none', name: 'No trail', price: 0, colors: [] as number[] },
+  { id: 'spark', name: 'Sparks', price: 2500, colors: [0xffd34d, 0xff8a3d] },
+  { id: 'neon', name: 'Neon', price: 6000, colors: [0x39f5ff, 0xff4d9d] },
+  { id: 'leaf', name: 'Spring leaves', price: 9000, colors: [0x6dff8a, 0xd8ff6a] },
+  { id: 'rainbow', name: 'Rainbow', price: 20000, colors: [0xff4d6d, 0xffc83d, 0x49ff9a, 0x39b8ff, 0xc56bff] },
 ];
 
-export const missionText = (m: Mission) => TEMPLATES.find((t) => t.stat === m.stat)!.text(m.goal);
+export const DECKS = [
+  { id: 'classic', name: 'Classic board', price: 0, deck: 0x2b2f55, stripe: 0xff4d9d, ring: 0x39f5ff },
+  { id: 'lava', name: 'Lava board', price: 4000, deck: 0x3a1210, stripe: 0xff6a1f, ring: 0xffd34d },
+  { id: 'mint', name: 'Mint board', price: 8000, deck: 0x0f4a44, stripe: 0x6dffcf, ring: 0xffffff },
+  { id: 'royal', name: 'Royal board', price: 18000, deck: 0x2a0f52, stripe: 0xffd34d, ring: 0xc56bff },
+];
 
-export function missionSet(level: number): Mission[] {
-  return [0, 1, 2].map((i) => {
-    const t = TEMPLATES[(level * 3 + i) % TEMPLATES.length];
-    const tier = Math.floor((level * 3 + i) / TEMPLATES.length);
-    return { stat: t.stat, goal: t.base + t.step * tier, have: 0, oneRun: t.oneRun, done: false };
-  });
+export const BOOSTS: Record<Boost, { name: string; detail: string; price: number; power: Upgradable }> = {
+  headstart: { name: 'Head Start', detail: 'Begin a run flying', price: 900, power: 'jetpack' },
+  double: { name: 'Double Start', detail: 'Begin with Double Score', price: 600, power: 'double' },
+  magnet: { name: 'Magnet Start', detail: 'Begin with the Flux Magnet', price: 500, power: 'magnet' },
+};
+
+const CATALOG = { outfit: OUTFITS, trail: TRAILS, deck: DECKS } as const;
+const OWNED = { outfit: 'outfits', trail: 'trails', deck: 'decks' } as const;
+
+export const BOARD_PRICE = 1200;
+export const BOX_PRICE = 2000;
+export const REVIVE_PRICE = 400;
+export const SWAP_PRICE = 300;
+export const MAX_UPGRADE = 5;
+export const MAX_MULTIPLIER = 30;
+export const upgradePrice = (level: number) => 2000 * (level + 1);
+/** Grows 12% per station, so the line can be extended for ever. */
+export const stationPrice = (built: number) => Math.round((1500 * 1.12 ** built) / 50) * 50;
+
+export function defaultProgress(random?: () => number): ProgressData {
+  const history = newHistory();
+  const missions: Mission[] = [];
+  for (let i = 0; i < 3; i++) missions.push(nextMission(history, missions, random));
+  return {
+    bank: 0,
+    missions,
+    history,
+    outfits: ['nova'],
+    outfit: 'nova',
+    trails: ['none'],
+    trail: 'none',
+    decks: ['classic'],
+    deck: 'classic',
+    boards: 3,
+    boosts: { headstart: 0, double: 0, magnet: 0 },
+    equipped: { headstart: true, double: true, magnet: true },
+    stations: 0,
+    upgrades: { magnet: 0, double: 0, springs: 0, jetpack: 0 },
+    lastGift: '',
+  };
 }
 
-export const defaultProgress = (): ProgressData => ({
-  bank: 0,
-  level: 0,
-  missions: missionSet(0),
-  outfits: ['nova'],
-  outfit: 'nova',
-  boards: 3,
-  upgrades: { magnet: 0, double: 0, springs: 0, jetpack: 0 },
-  lastGift: '',
-});
-
 export class Progress {
+  /** Missions finished during the current run, for the results screen. */
+  finished: string[] = [];
+  private run: Partial<Record<Stat, number>> = {};
+
   constructor(
     readonly data: ProgressData = defaultProgress(),
     private persist: () => void = () => {},
+    private random: () => number = Math.random,
   ) {}
 
   save(): void {
@@ -82,34 +111,81 @@ export class Progress {
   }
 
   get multiplier(): number {
-    return this.data.level + 1;
+    return Math.min(MAX_MULTIPLIER, 1 + Math.floor(this.data.history.completed / 3));
+  }
+
+  /** Permanent bonus from the metro line. */
+  get lineBonus(): number {
+    return 1 + 0.02 * this.data.stations;
   }
 
   get outfit() {
     return OUTFITS.find((o) => o.id === this.data.outfit) ?? OUTFITS[0];
   }
 
-  startRun(): void {
-    for (const m of this.data.missions) if (m.oneRun && !m.done) m.have = 0;
+  get trail() {
+    return TRAILS.find((o) => o.id === this.data.trail) ?? TRAILS[0];
   }
 
-  /** Counts towards missions; returns the text of any just completed. */
-  track(stat: Stat, amount = 1): string[] {
-    const done: string[] = [];
-    for (const m of this.data.missions) {
-      if (m.stat !== stat || m.done) continue;
-      m.have = Math.min(m.goal, m.have + amount);
-      if (m.have < m.goal) continue;
-      m.done = true;
-      this.data.bank += MISSION_REWARD;
-      done.push(missionText(m));
+  get deck() {
+    return DECKS.find((o) => o.id === this.data.deck) ?? DECKS[0];
+  }
+
+  /** Starts counting a run and spends the equipped boosts; returns the power-ups to switch on. */
+  startRun(): Upgradable[] {
+    const d = this.data;
+    this.finished = [];
+    this.run = {};
+    for (const m of d.missions) if (KINDS[m.stat].oneRun) m.have = 0;
+    d.history.runs++;
+    this.track('runs');
+    const powers: Upgradable[] = [];
+    for (const key of Object.keys(BOOSTS) as Boost[]) {
+      if (!d.equipped[key] || d.boosts[key] < 1) continue;
+      d.boosts[key]--;
+      powers.push(BOOSTS[key].power);
     }
-    if (this.data.missions.every((m) => m.done) && this.data.level < MAX_LEVEL) {
-      this.data.level++;
-      this.data.missions = missionSet(this.data.level);
-    }
-    if (done.length) this.save();
-    return done;
+    this.save();
+    return powers;
+  }
+
+  /** A stumble restarts "without a stumble" missions. */
+  stumbled(): void {
+    this.run.clean = 0;
+    for (const m of this.data.missions) if (m.stat === 'clean') m.have = 0;
+  }
+
+  /** Counts towards missions; returns those just completed (already paid and replaced). */
+  track(stat: Stat, amount = 1): { text: string; reward: number }[] {
+    const d = this.data;
+    const h = d.history;
+    const inRun = (this.run[stat] = (this.run[stat] ?? 0) + amount);
+    h.total[stat] = (h.total[stat] ?? 0) + amount;
+    if (KINDS[stat].oneRun) h.best[stat] = Math.max(h.best[stat] ?? 0, inRun);
+
+    const slot = d.missions.findIndex((m) => m.stat === stat);
+    if (slot < 0) return [];
+    const m = d.missions[slot];
+    m.have = Math.min(m.goal, m.have + amount);
+    if (m.have < m.goal) return [];
+
+    const done = { text: missionText(m), reward: m.reward };
+    d.bank += m.reward;
+    h.completed++;
+    h.tiers[stat] = (h.tiers[stat] ?? 0) + 1;
+    d.missions[slot] = nextMission(h, d.missions, this.random);
+    this.finished.push(`${done.text} (+${done.reward})`);
+    this.save();
+    return [done];
+  }
+
+  /** Pay to replace a mission you don't fancy. */
+  swapMission(slot: number): boolean {
+    const d = this.data;
+    if (!d.missions[slot] || !this.spend(SWAP_PRICE)) return false;
+    d.missions[slot] = nextMission(d.history, d.missions, this.random);
+    this.save();
+    return true;
   }
 
   spend(amount: number): boolean {
@@ -119,48 +195,83 @@ export class Progress {
     return true;
   }
 
+  private bought(ok: boolean, apply: () => void): boolean {
+    if (ok) {
+      apply();
+      this.save();
+    }
+    return ok;
+  }
+
   buyBoard(): boolean {
-    if (!this.spend(BOARD_PRICE)) return false;
-    this.data.boards++;
+    return this.bought(this.spend(BOARD_PRICE), () => this.data.boards++);
+  }
+
+  buyBoost(key: Boost): boolean {
+    return this.bought(this.spend(BOOSTS[key].price), () => this.data.boosts[key]++);
+  }
+
+  toggleBoost(key: Boost): void {
+    this.data.equipped[key] = !this.data.equipped[key];
     this.save();
-    return true;
+  }
+
+  buyStation(): boolean {
+    return this.bought(this.spend(stationPrice(this.data.stations)), () => this.data.stations++);
   }
 
   buyUpgrade(kind: Upgradable): boolean {
     const level = this.data.upgrades[kind];
-    if (level >= MAX_UPGRADE || !this.spend(upgradePrice(level))) return false;
-    this.data.upgrades[kind]++;
-    this.save();
-    return true;
+    return this.bought(level < MAX_UPGRADE && this.spend(upgradePrice(level)), () => this.data.upgrades[kind]++);
   }
 
-  chooseOutfit(id: string): boolean {
-    const outfit = OUTFITS.find((o) => o.id === id);
-    if (!outfit) return false;
-    if (!this.data.outfits.includes(id)) {
-      if (!this.spend(outfit.price)) return false;
-      this.data.outfits.push(id);
+  owns(type: Wardrobe, id: string): boolean {
+    return this.data[OWNED[type]].includes(id);
+  }
+
+  /** Wear an item, buying it first if needed. */
+  choose(type: Wardrobe, id: string): boolean {
+    const item = CATALOG[type].find((i) => i.id === id);
+    if (!item) return false;
+    if (!this.owns(type, id)) {
+      if (!this.spend(item.price)) return false;
+      this.data[OWNED[type]].push(id);
     }
-    this.data.outfit = id;
+    this.data[type] = id;
     this.save();
     return true;
   }
 
-  /** Opens a mystery box and returns what was inside. */
-  openBox(random: () => number = Math.random): string {
+  /** Mystery boxes hold items only, never coins. */
+  openBox(random: () => number = this.random): string {
+    const d = this.data;
     const r = random();
     let prize: string;
-    if (r < 0.55) {
-      const coins = 50 + Math.floor(random() * 8) * 50;
-      this.data.bank += coins;
-      prize = `${coins} coins`;
-    } else if (r < 0.92) {
-      const boards = 1 + Math.floor(random() * 2);
-      this.data.boards += boards;
-      prize = `${boards} glide board${boards > 1 ? 's' : ''}`;
+    const locked = (['outfit', 'trail', 'deck'] as const).flatMap((type) =>
+      CATALOG[type].filter((i) => !this.owns(type, i.id) && i.price <= 9000).map((item) => ({ type, item })),
+    );
+    if (r < 0.35) {
+      const n = 1 + Math.floor(random() * 2);
+      d.boards += n;
+      prize = `${n} glide board${n > 1 ? 's' : ''}`;
+    } else if (r < 0.8) {
+      const keys = Object.keys(BOOSTS) as Boost[];
+      const key = keys[Math.floor(random() * keys.length)];
+      const n = 1 + Math.floor(random() * 2);
+      d.boosts[key] += n;
+      prize = `${n}× ${BOOSTS[key].name}`;
+    } else if (r < 0.92 && Object.values(d.upgrades).some((l) => l < MAX_UPGRADE)) {
+      const open = (Object.keys(d.upgrades) as Upgradable[]).filter((k) => d.upgrades[k] < MAX_UPGRADE);
+      const kind = open[Math.floor(random() * open.length)];
+      d.upgrades[kind]++;
+      prize = `a free upgrade: longer ${kind === 'jetpack' ? 'Thruster Pack' : kind === 'springs' ? 'Spring Boots' : kind === 'double' ? 'Double Score' : 'Flux Magnet'}`;
+    } else if (locked.length) {
+      const { type, item } = locked[Math.floor(random() * locked.length)];
+      d[OWNED[type]].push(item.id);
+      prize = `rare find: ${item.name}!`;
     } else {
-      this.data.bank += 1000;
-      prize = 'Jackpot: 1000 coins';
+      d.boards += 4;
+      prize = '4 glide boards';
     }
     this.save();
     return prize;

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="public/favicon.svg" width="110" alt="KinetiRail icon">
+
 # KinetiRail
 
 **A 3D endless runner you play with your body.**
@@ -35,9 +37,11 @@ Deployed on Vercel. Nothing to install, free, and your video never leaves your d
 - **Leap:** cross from the first lane straight to the last, clearing whatever is in the middle.
 - **Power-ups:** Flux Magnet, Double Score, Spring Boots, Thruster Pack, Glide Board (survives one crash) and mystery boxes.
 - **The warden:** clip a train's side and you stumble. Stumble again while the drone is close and you're caught.
-- **Second chance:** continue once per run for 150 coins.
-- **Missions** that raise your score multiplier, a **shop** (outfits, boards, longer power-ups), a daily gift and local high scores.
-- Three areas: open city, stations and tunnels.
+- **Second chance:** continue once per run for 400 coins.
+- **Run with your body** (optional): the runner only moves while you jog, and stops when you stop.
+- **Endless missions:** finish one and a new one appears, shaped by how you play. Each pays coins, and every third raises your score multiplier.
+- **Shop:** try outfits, trails and boards before buying; build your own metro line for a permanent score bonus with no limit; run boosts, longer power-ups and mystery boxes (items only, never coins).
+- A daily gift, local high scores and three areas: open city, stations and tunnels.
 
 ## Controls
 
@@ -49,7 +53,7 @@ Deployed on Vercel. Nothing to install, free, and your video never leaves your d
 | Jump and turn together | Hop while stepping | Diagonal swipe, or two thumbs | Press both |
 | Leap two lanes | Big fast step across | Long sideways swipe | Shift + ← →, or tap twice fast |
 | Glide Board | Both hands up (during a run) | Double tap | B or E |
-| +50 % distance score | Jog gently | – | – |
+| +50 % distance score (or run, with *Run with my body*) | Jog gently | – | – |
 | Pause | – | ❚❚ | Esc or P |
 
 ### Playing without touching the screen (body control)
@@ -69,11 +73,18 @@ The game-over screen shows your camera and a bar that fills while you hold the p
 
 1. Prop the device 2–3 m away in good light, with your head and hips (ideally knees) visible.
 2. Choose **Play → Body control**. The first time, press *Enable camera* and allow it. After that the camera opens by itself, as long as your browser remembers the permission.
-3. Hold still for the short calibration, try the moves, then raise both hands.
+3. Hold still for a moment, then follow the big on-screen (and spoken) guide: stand in the **center**, step **left**, step **right**, holding each spot for 3 seconds. These become your lanes.
+4. Try the moves, then raise both hands.
+
+Lane calibration is kept until you close the game. To skip it, press *Use default* or raise both hands during the guide. Redo it any time with *Calibrate lanes*.
 
 If left and right come out reversed, use *Swap left and right* in Settings. Some browsers (notably Safari on iPhone) can ask for permission again unless you set the site to *Allow* in their website settings.
 
 **If movement feels late:** improve the lighting, close other apps and keep Graphics quality on *Auto*, which draws the game more cheaply on phones while the camera is tracking.
+
+## Add it to your home screen
+
+In your phone browser's menu choose **Add to Home screen** to get the KinetiRail icon.
 
 ## Privacy
 
@@ -119,27 +130,12 @@ src/
 - Quality tiers and dynamic resolution adapt to the device.
 - Camera runs are slower, with longer jumps and more forgiving hit boxes.
 
-## Testing status
-
-| Checked | How |
-| --- | --- |
-| Gestures, ramps, roofs, leap, swipes, power-ups, shop, missions | Unit tests |
-| Every generated layout can be survived | A bot plays 12 seeds × 4 km in both modes |
-| Keyboard, swipes, shop, revive, settings, camera denied | Automated in Chrome, desktop and phone-sized viewports |
-| Calibration, lane changes, jump, slide, tracking loss, camera release | Real MediaPipe model; the camera feed was a **photo of a person moved around the frame** |
-| Hands-free start, retry and continue; camera reopening when already allowed | Chrome, with **synthetic poses** and a pre-granted permission |
-
-**Not yet verified:**
-
-- A live person in front of a real camera, so gesture thresholds and the delay you feel may need more tuning.
-- Real phones, iOS Safari, Firefox and front/rear camera switching.
-- Frame rate. The test machine had no GPU.
-- Music and sound effects, by ear.
-
 ## Not included
 
 Online leaderboards, friends and timed events would need a server, so they are left out to keep the game free to host.
 
-## Assets and licences
+## License
 
-Characters, environments, models, textures, music and sounds are original and generated in code. KinetiRail is not affiliated with any other runner game. Uses [three.js](https://threejs.org) (MIT), [MediaPipe Tasks Vision](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) and its Pose Landmarker Lite model (Apache 2.0).
+[MIT](LICENSE): anyone can use, copy, change, publish and even sell this code, for anything. Just keep the copyright and license notice with it.
+
+Characters, environments, models, textures, music, sounds and the icon are original to this project and covered by the same license. The libraries it uses keep their own licenses: [three.js](https://threejs.org) (MIT), [MediaPipe Tasks Vision](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) and its Pose Landmarker Lite model (Apache 2.0). KinetiRail is not affiliated with any other runner game.

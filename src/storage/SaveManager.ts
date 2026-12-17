@@ -1,4 +1,4 @@
-import { defaultProgress, missionSet, Progress, type ProgressData } from '../game/Progress';
+import { defaultProgress, Progress, type ProgressData } from '../game/Progress';
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high';
 export type ControlMode = 'camera' | 'manual';
@@ -20,6 +20,8 @@ export interface Settings {
   swapSides: boolean;
   showPreview: boolean;
   controlMode: ControlMode;
+  /** Body mode: the runner moves only while the player jogs. */
+  runWithBody: boolean;
 }
 
 export interface ScoreEntry {
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   swapSides: false,
   showPreview: true,
   controlMode: 'camera',
+  runWithBody: false,
 };
 
 const SETTINGS_KEY = 'kinetirail.settings.v1';
@@ -84,9 +87,19 @@ export class SaveManager {
 
   private loadProgress(): ProgressData {
     const base = defaultProgress();
-    const saved = this.read<Partial<ProgressData> | null>(PROGRESS_KEY, null) ?? {};
-    const data = { ...base, ...saved, upgrades: { ...base.upgrades, ...saved.upgrades } };
-    if (!Array.isArray(data.missions) || data.missions.length !== 3) data.missions = missionSet(data.level);
+    const saved = this.read<(Partial<ProgressData> & { level?: number }) | null>(PROGRESS_KEY, null) ?? {};
+    const data: ProgressData = {
+      ...base,
+      ...saved,
+      history: { ...base.history, ...saved.history },
+      boosts: { ...base.boosts, ...saved.boosts },
+      equipped: { ...base.equipped, ...saved.equipped },
+      upgrades: { ...base.upgrades, ...saved.upgrades },
+    };
+    // Older saves had levels of fixed missions: keep the multiplier they earned.
+    if (!saved.history && saved.level) data.history.completed = saved.level * 3;
+    const valid = Array.isArray(data.missions) && data.missions.length === 3 && data.missions.every((m) => m.reward > 0);
+    if (!valid) data.missions = base.missions;
     if (!Array.isArray(data.outfits)) data.outfits = base.outfits;
     return data;
   }

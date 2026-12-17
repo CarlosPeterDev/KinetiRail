@@ -36,6 +36,8 @@ export class SceneManager {
   private windows = 0;
   tier: Tier = 'medium';
   fps = 60;
+  /** Field of view before any speed effect. */
+  baseFov = 62;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -89,7 +91,7 @@ export class SceneManager {
   resize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const cap = this.tier === 'high' ? 2 : this.tier === 'medium' ? 1.5 : 1;
+    const cap = this.tier === 'high' ? 2 : this.tier === 'medium' ? 1.6 : 1.25;
     const ratio = Math.min(window.devicePixelRatio || 1, cap) * this.scale;
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
@@ -97,7 +99,8 @@ export class SceneManager {
     this.composer?.setSize(w, h);
     this.camera.aspect = w / h;
     // Keep all three lanes visible on tall phone screens.
-    this.camera.fov = w / h < 0.8 ? 76 : w / h < 1.2 ? 68 : 60;
+    this.baseFov = w / h < 0.8 ? 76 : w / h < 1.2 ? 68 : 60;
+    this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
   };
 

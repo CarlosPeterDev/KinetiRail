@@ -9,6 +9,9 @@ export interface SetupActions {
   start(mode: ControlMode): void;
   back(): void;
   settings(): void;
+  runWithBody(): boolean;
+  setRunWithBody(on: boolean): void;
+  calibrateLanes(): void;
   setMode(mode: ControlMode): void;
 }
 
@@ -60,9 +63,15 @@ export class CalibrationScreen {
     };
     this.enableBtn = button('Enable camera', () => void this.enable(), 'primary');
     this.startBtn = button('Start run', () => actions.start('camera'), 'primary', { disabled: true });
+    const runToggle = h('input', {
+      type: 'checkbox',
+      checked: actions.runWithBody(),
+      onChange: () => actions.setRunWithBody(runToggle.checked),
+    });
     this.tools = h(
       'div',
       { class: 'row', hidden: true },
+      button('Calibrate lanes (center, left, right)', () => actions.calibrateLanes()),
       button('Recalibrate', () => {
         body.recognizer.recalibrate();
         this.startBtn.disabled = true;
@@ -87,6 +96,7 @@ export class CalibrationScreen {
       h('p', { class: 'hint' }, 'Try each move, then press Start — or hold both hands above your head.'),
       h('div', { class: 'row' }, this.enableBtn, this.startBtn),
       this.tools,
+      h('label', { class: 'field toggle run-option' }, h('span', {}, '🏃 Run with my body: move only while I jog'), runToggle),
       h(
         'div',
         { class: 'row' },
@@ -136,6 +146,12 @@ export class CalibrationScreen {
     }
   }
 
+  /** The calibration overlay borrows the preview; take it back. */
+  restorePreview(): void {
+    this.stage.append(this.body.preview.element);
+    void this.body.camera.video.play().catch(() => undefined);
+  }
+
   /** Called once the player leaves this screen. */
   close(): void {
     this.closed = true;
@@ -149,7 +165,9 @@ export class CalibrationScreen {
           ? 'I can’t see you. Stand in front of the camera in good light.'
           : !s.calibrated
             ? 'Hold still to calibrate…'
-            : 'Tracking you. Calibrated.';
+            : this.body.recognizer.spots
+              ? 'Calibrated to your center, left and right spots. ✓'
+              : 'Tracking you. Calibrated (default lanes).';
     if (performance.now() > this.noticeUntil && this.status.textContent !== message) this.status.textContent = message;
     this.status.classList.toggle('bad', s.status !== 'tracking');
     this.status.classList.toggle('good', s.status === 'tracking' && s.calibrated);

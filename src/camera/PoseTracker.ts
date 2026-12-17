@@ -4,7 +4,7 @@ import type { FromWorker, ToWorker } from './protocol';
 const MODEL_CDN =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
 const INPUT_WIDTH = 320;
-const MIN_INTERVAL = 1000 / 30;
+const MIN_INTERVAL = 1000 / 60;
 
 /**
  * Feeds camera frames to the worker, one in flight at a time, so a slow device
@@ -85,6 +85,15 @@ export class PoseTracker {
         .catch(() => (this.busy = false));
     };
     this.tick = tick;
+    // Pick frames up the moment the camera delivers them.
+    if ('requestVideoFrameCallback' in video) {
+      const onFrame = () => {
+        if (this.tick !== tick) return;
+        tick();
+        video.requestVideoFrameCallback(onFrame);
+      };
+      video.requestVideoFrameCallback(onFrame);
+    }
     tick();
   }
 

@@ -2,6 +2,8 @@ export const LANE_WIDTH = 2.4;
 export const laneX = (lane: number): number => (lane - 1) * LANE_WIDTH;
 
 export interface Tuning {
+  /** Sideways speed in m/s. */
+  laneSpeed: number;
   startSpeed: number;
   maxSpeed: number;
   /** Seconds of clear track between obstacle rows at the start / at full difficulty. */
@@ -16,6 +18,7 @@ export interface Tuning {
 
 export const TUNING: Record<'manual' | 'camera', Tuning> = {
   manual: {
+    laneSpeed: 15,
     startSpeed: 12,
     maxSpeed: 27,
     reactionStart: 1.15,
@@ -26,6 +29,7 @@ export const TUNING: Record<'manual' | 'camera', Tuning> = {
     forgiveness: 0.05,
   },
   camera: {
+    laneSpeed: 22,
     startSpeed: 9,
     maxSpeed: 17,
     reactionStart: 1.9,

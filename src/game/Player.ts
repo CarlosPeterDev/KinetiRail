@@ -1,7 +1,6 @@
 import { FLY_HEIGHT, laneX, SPRING_JUMP_HEIGHT, type Tuning } from './config';
 
-const LANE_CHANGE_SPEED = 15; // m/s sideways
-const LEAP_SPEED = 22;
+const LEAP_SPEED = 26;
 /** Two steps the same way within this time become one leap. */
 const LEAP_WINDOW = 0.25;
 const LEAP_TIME = 0.42;
@@ -96,7 +95,7 @@ export class Player {
     this.sinceMove += dt;
     this.leapTime = Math.max(0, this.leapTime - dt);
     const target = laneX(this.lane);
-    const step = (this.leaping ? LEAP_SPEED : LANE_CHANGE_SPEED) * dt;
+    const step = (this.leaping ? LEAP_SPEED : this.tuning.laneSpeed) * dt;
     this.x += Math.max(-step, Math.min(step, target - this.x));
     this.ground = ground;
 

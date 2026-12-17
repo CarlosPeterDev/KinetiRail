@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import type { AudioManager } from '../audio/AudioManager';
 import type { Command } from '../controls/InputManager';
 import { Effects } from '../rendering/Effects';
+import { BlobShadow, SpeedLines } from '../rendering/Polish';
+import { Sky, SKY_LOOKS } from '../rendering/Sky';
 import { Character } from '../rendering/models/Character';
-import { SKY } from '../rendering/models/Environment';
 import { ExtraModels } from '../rendering/models/Extras';
 import { createCoinGeometry, ObstacleModels } from '../rendering/models/Obstacles';
 import type { SceneManager } from '../rendering/SceneManager';
@@ -48,14 +49,18 @@ export class Game {
   private effects = new Effects();
   private models = new ObstacleModels();
   private extras = new ExtraModels();
-  private board: THREE.Group;
+  private board!: THREE.Group;
+  private deckId = '';
   private drone: THREE.Group;
   private pickups: (PickupSpot & { mesh: THREE.Group })[] = [];
   private pools: Record<string, Pool<THREE.Group>>;
   private views = new Map<number, THREE.Group>();
   private coinMesh: THREE.InstancedMesh;
   private dummy = new THREE.Object3D();
-  private sky = new THREE.Color();
+  private sky = new Sky();
+  private shadow = new BlobShadow();
+  private streaks = new SpeedLines();
+  private sunColor = new THREE.Color();
   private countdownLeft = 0;
   private crashTime = 0;
   private time = 0;
@@ -70,8 +75,14 @@ export class Game {
   private reviveLeft = 0;
   private roofMetres = 0;
   private distanceMetres = 0;
+  private scored = 0;
+  private trailTimer = 0;
   /** Set by body tracking while the player jogs in place. */
   jogging = false;
+  /** Body option: the runner only moves while the player jogs. */
+  runWithBody = false;
+  private pace = 1;
+  private bodyRun = false;
   reducedMotion = false;
   /** Menu / calibration screens use a calmer camera angle. */
   showcase = true;
@@ -94,21 +105,31 @@ export class Game {
     this.coinMesh = new THREE.InstancedMesh(coin.geometry, coin.material, MAX_COINS);
     this.coinMesh.frustumCulled = false;
     this.coinMesh.count = 0;
-    this.board = this.extras.createBoard();
     this.drone = this.extras.createDrone();
-    this.board.visible = this.drone.visible = false;
+    this.applyOutfit();
+    this.drone.visible = false;
+    view.scene.add(this.sky.group, this.shadow.mesh, this.streaks.lines);
     view.scene.add(this.track.group, this.character.root, this.effects.group, this.coinMesh, this.board, this.drone);
     this.track.update(0);
-    this.applyOutfit();
   }
 
   applyQuality(): void {
     this.effects.setDensity(this.view.tier === 'low');
   }
 
+  /** Dress the runner and board with what is equipped in the shop. */
   applyOutfit(): void {
     const o = this.progress.outfit;
     this.character.setOutfit(o.jacket, o.pants, o.accent);
+    if (this.deckId === this.progress.deck.id) return;
+    this.deckId = this.progress.deck.id;
+    const old = this.board;
+    this.board = this.extras.createBoard(this.progress.deck);
+    this.board.visible = false;
+    if (old) {
+      this.view.scene.remove(old);
+      this.view.scene.add(this.board);
+    }
   }
 
   private setPhase(phase: Phase): void {
@@ -123,10 +144,12 @@ export class Game {
     this.player.reset(this.tuning);
     this.obstacles.reset(this.difficulty);
     this.state.reset();
-    this.state.multiplier = this.progress.multiplier;
-    this.progress.startRun();
+    this.state.multiplier = Math.round(this.progress.multiplier * this.progress.lineBonus * 100) / 100;
+    for (const kind of this.progress.startRun()) this.activate(kind);
     this.showcase = false;
     this.jogging = false;
+    this.bodyRun = mode === 'camera' && this.runWithBody;
+    this.pace = this.bodyRun ? 0 : 1;
     this.revived = false;
     this.warden = 2.5; // the warden gives chase at the start
     this.spawn();
@@ -229,19 +252,26 @@ export class Game {
     }
   }
 
+  private activate(kind: Exclude<PickupKind, 'box' | 'board'>): void {
+    this.powers.activate(kind, this.progress.data.upgrades[kind] * 2);
+    this.events.toast(POWER_INFO[kind].name);
+    if (kind === 'jetpack') this.skyCoins();
+  }
+
   private useBoard(): void {
     const data = this.progress.data;
     if (this.powers.has('board') || this.powers.has('jetpack') || data.boards < 1) return;
     data.boards--;
     this.progress.save();
     this.powers.activate('board');
+    this.count('boards');
     this.audio.powerUp();
     this.events.toast('Glide Board: one free crash');
   }
 
   private count(stat: Stat, amount = 1): void {
-    for (const text of this.progress.track(stat, amount)) {
-      this.events.toast(`Mission done: ${text}`);
+    for (const done of this.progress.track(stat, amount)) {
+      this.events.toast(`Mission done! +${done.reward} coins`);
       this.audio.powerUp();
     }
   }
@@ -265,6 +295,7 @@ export class Game {
       score: this.state.score,
       multiplier: this.state.multiplier,
       speed: this.state.speed,
+      bodyRun: this.bodyRun,
       boards: this.progress.data.boards,
       powers: this.powers.list(),
     };
@@ -322,7 +353,7 @@ export class Game {
     this.coins.reset();
     this.powers.clear();
     this.effects.shake = this.effects.flash = 0;
-    this.menuDistance = this.grace = this.warden = this.bumpTime = this.roofMetres = this.distanceMetres = 0;
+    this.menuDistance = this.scored = this.grace = this.warden = this.bumpTime = this.roofMetres = this.distanceMetres = 0;
   }
 
   private collect(kind: PickupKind): void {
@@ -338,9 +369,7 @@ export class Game {
       this.events.toast('+1 Glide Board');
       return;
     }
-    this.powers.activate(kind, this.progress.data.upgrades[kind] * 2);
-    this.events.toast(POWER_INFO[kind].name);
-    if (kind === 'jetpack') this.skyCoins();
+    this.activate(kind);
   }
 
   /** A trail of coins to sweep up while flying. */
@@ -363,12 +392,18 @@ export class Game {
   private simulate(dt: number): number {
     const s = this.state;
     const p = this.player;
-    s.speed = this.difficulty.speed(s.distance);
+    if (this.bodyRun) {
+      // Speed up quickly when the player starts jogging, ease off when they stop.
+      const target = this.jogging || p.flying ? 1 : 0;
+      this.pace += (target - this.pace) * Math.min(1, dt * (target ? 5 : 3.5));
+      if (this.pace < 0.02) this.pace = 0;
+    }
+    s.speed = this.difficulty.speed(s.distance) * this.pace;
     const previous = s.distance;
-    s.advance(s.speed * dt, this.jogging, this.powers.has('double') ? 2 : 1);
+    s.advance(s.speed * dt, this.jogging && !this.bodyRun, this.powers.has('double') ? 2 : 1);
     this.grace = Math.max(0, this.grace - dt);
     this.warden = Math.max(0, this.warden - dt);
-    for (const kind of this.powers.update(dt)) this.powerEnded(kind);
+    for (const kind of this.powers.update(dt * this.pace)) this.powerEnded(kind);
     p.flying = this.powers.has('jetpack');
     p.springs = this.powers.has('springs');
     p.update(dt, groundAt(this.obstacles.obstacles, p, s.distance));
@@ -397,6 +432,11 @@ export class Game {
     if (p.ground >= ROOF_HEIGHT && !p.airborne) this.roofMetres += s.distance - previous;
     if (this.distanceMetres >= 1) {
       this.count('distance', Math.floor(this.distanceMetres));
+      this.count('clean', Math.floor(this.distanceMetres));
+      if (s.score > this.scored) {
+        this.count('score', s.score - this.scored);
+        this.scored = s.score;
+      }
       this.distanceMetres %= 1;
     }
     if (this.roofMetres >= 1) {
@@ -405,7 +445,7 @@ export class Game {
     }
 
     this.stepTimer -= dt;
-    if (this.stepTimer <= 0 && !p.airborne && !p.sliding && !this.powers.has('board')) {
+    if (this.stepTimer <= 0 && this.pace > 0.3 && !p.airborne && !p.sliding && !this.powers.has('board')) {
       this.audio.footstep();
       this.stepTimer = Math.PI / (7 + s.speed * 0.34);
     }
@@ -435,6 +475,7 @@ export class Game {
     // Stumble: knocked back to the lane we came from, and the warden closes in.
     p.bounce(this.previousLane === p.lane ? 1 : this.previousLane);
     this.warden = WARDEN_SECONDS;
+    this.progress.stumbled();
     this.grace = 0.45;
     this.effects.shake = this.reducedMotion ? 0 : 0.4;
     this.audio.stumble();
@@ -504,9 +545,14 @@ export class Game {
     const frozen = s.phase === 'paused' || s.phase === 'revive';
     this.track.update(distance);
     const fog = this.view.scene.fog as THREE.Fog;
-    this.sky.set(SKY[this.track.themeAt(distance)]);
-    fog.color.lerp(this.sky, Math.min(1, dt * 2.5));
+    const theme = this.track.themeAt(distance);
+    this.sky.update(theme, dt, fog.color);
     (this.view.scene.background as THREE.Color).copy(fog.color);
+    const look = SKY_LOOKS[theme];
+    const sun = this.view.lighting.sun;
+    const blend = Math.min(1, dt * 2.5);
+    sun.color.lerp(this.sunColor.set(look.sun), blend);
+    sun.intensity += (look.light - sun.intensity) * blend;
 
     for (const o of this.obstacles.obstacles) {
       const view = this.views.get(o.id);
@@ -540,6 +586,8 @@ export class Game {
     this.character.root.position.x = p.x;
     this.character.root.position.y = p.y + lift;
     this.board.visible = riding;
+    this.shadow.update(p.x, p.ground, p.y);
+    this.streaks.update(dt, s.speed, s.phase === 'running' && !this.reducedMotion ? Math.min(1, Math.max(0, (s.speed - 11) / 12) + (p.flying ? 0.8 : 0)) : 0);
     this.board.position.set(p.x, p.y + 0.22 + Math.sin(this.time * 9) * 0.02, 0);
     this.board.rotation.z = (p.x - laneX(p.lane)) * 0.18;
     // Flicker while invulnerable.
@@ -560,7 +608,7 @@ export class Game {
         time: this.time,
         dt,
         speed: s.phase === 'idle' ? 6 : s.speed,
-        running: s.phase === 'running' || s.phase === 'idle',
+        running: (s.phase === 'running' && this.pace > 0.15) || s.phase === 'idle',
         airborne: p.airborne,
         sliding: p.sliding,
         lean: Math.max(-1, Math.min(1, (laneX(p.lane) - p.x) / 1.6)),
@@ -570,6 +618,13 @@ export class Game {
         springs: p.springs,
       });
       this.effects.update(dt, travel);
+      const colors = this.progress.trail.colors;
+      this.trailTimer -= dt;
+      if (colors.length && s.phase === 'running' && this.pace > 0.3 && this.trailTimer <= 0) {
+        this.trailTimer = 0.05;
+        const color = colors[Math.floor(this.time * 12) % colors.length];
+        this.effects.burst(p.x, p.y + 0.25, 0.35, color, 2, 1.1);
+      }
       if (p.flying && s.phase === 'running') this.effects.burst(p.x, p.y + 0.6, 0.5, 0xff8a3d, 2, 1.5);
     }
     this.moveCamera(dt);
@@ -588,6 +643,13 @@ export class Game {
     cam.position.x += (tx - cam.position.x) * k;
     cam.position.y += (ty - cam.position.y) * k;
     cam.position.z += (tz - cam.position.z) * k;
+    // Widen the view a little as the run gets faster.
+    const kick = !this.showcase && !this.reducedMotion ? Math.min(7, Math.max(0, this.state.speed - 11) * 0.45) : 0;
+    const fov = this.view.baseFov + kick;
+    if (Math.abs(cam.fov - fov) > 0.05) {
+      cam.fov += (fov - cam.fov) * k * 0.4;
+      cam.updateProjectionMatrix();
+    }
     const shake = this.effects.shake ** 2;
     cam.position.x += (Math.random() - 0.5) * shake * 0.6;
     cam.position.y += (Math.random() - 0.5) * shake * 0.6;

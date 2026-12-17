@@ -65,11 +65,11 @@ export class ExtraModels {
     return proto.clone();
   }
 
-  createBoard(): THREE.Group {
+  createBoard(look: { deck: number; stripe: number; ring: number }): THREE.Group {
     const b = new Builder();
-    b.round(0.62, 0.09, 1.5, 0.04, std(0x2b2f55, 0.25, 0.7), [0, 0, 0]);
-    b.round(0.5, 0.02, 1.3, 0.008, glowMat(0xff4d9d, 1.6), [0, 0.05, 0]);
-    for (const z of [-0.5, 0.5]) b.add(new THREE.TorusGeometry(0.2, 0.05, 8, 24), glowMat(0x39f5ff, 2.4), [0, -0.07, z], [Math.PI / 2, 0, 0]);
+    b.round(0.62, 0.09, 1.5, 0.04, std(look.deck, 0.25, 0.7), [0, 0, 0]);
+    b.round(0.5, 0.02, 1.3, 0.008, glowMat(look.stripe, 1.6), [0, 0.05, 0]);
+    for (const z of [-0.5, 0.5]) b.add(new THREE.TorusGeometry(0.2, 0.05, 8, 24), glowMat(look.ring, 2.4), [0, -0.07, z], [Math.PI / 2, 0, 0]);
     return b.build({ cast: true });
   }
 

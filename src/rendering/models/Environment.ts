@@ -7,7 +7,6 @@ import { Builder, glowMat, std } from './Builder';
 
 export const SEGMENT_LENGTH = 40;
 export type SegmentTheme = 'station' | 'tunnel' | 'city';
-export const SKY: Record<SegmentTheme, number> = { station: 0x0b0d1d, tunnel: 0x070812, city: 0x74b4f2 };
 
 const L = SEGMENT_LENGTH;
 

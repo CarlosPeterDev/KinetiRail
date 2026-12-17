@@ -3,7 +3,8 @@ import { CoinManager } from '../src/game/CoinManager';
 import { groundAt, hits, isSideHit } from '../src/game/CollisionSystem';
 import { swipeCommands, startSwipe } from '../src/controls/TouchController';
 import { PowerUps } from '../src/game/PowerUps';
-import { Progress, REVIVE_PRICE } from '../src/game/Progress';
+import { KINDS } from '../src/game/Missions';
+import { BOOSTS, defaultProgress, Progress, REVIVE_PRICE, stationPrice } from '../src/game/Progress';
 import { RAMP_LENGTH, ROOF_HEIGHT, TUNING } from '../src/game/config';
 import { DifficultyManager } from '../src/game/DifficultyManager';
 import { GameState } from '../src/game/GameState';
@@ -233,24 +234,63 @@ describe('power-ups, shop and missions', () => {
     expect(p.update(2)).toEqual(['magnet']);
     expect(p.has('magnet')).toBe(false);
   });
+  const fresh = () => new Progress(defaultProgress(seeded(5)), () => {}, seeded(9));
+
   it('never spends coins the player does not have', () => {
-    const p = new Progress();
+    const p = fresh();
     expect(p.spend(REVIVE_PRICE)).toBe(false);
     expect(p.buyBoard()).toBe(false);
-    expect(p.chooseOutfit('ember')).toBe(false);
-    p.data.bank = 1000;
-    expect(p.chooseOutfit('ember')).toBe(true);
+    expect(p.choose('outfit', 'ember')).toBe(false);
+    p.data.bank = 3400;
+    expect(p.choose('outfit', 'ember')).toBe(true);
     expect(p.data.bank).toBe(400);
   });
-  it('raises the multiplier after three missions', () => {
-    const p = new Progress();
-    for (const m of [...p.data.missions]) p.track(m.stat, m.goal);
-    expect(p.multiplier).toBe(2);
-    expect(p.data.bank).toBe(360);
+  it('keeps making new, paid missions that never repeat among the active three', () => {
+    const p = fresh();
+    let paid = 0;
+    for (let i = 0; i < 600; i++) {
+      const m = p.data.missions[i % 3];
+      const [done] = p.track(m.stat, m.goal);
+      expect(done.reward).toBeGreaterThanOrEqual(50);
+      paid += done.reward;
+      expect(p.data.missions).toHaveLength(3);
+      expect(new Set(p.data.missions.map((x) => x.stat)).size).toBe(3);
+      for (const x of p.data.missions) {
+        expect(x.have).toBeLessThan(x.goal);
+        expect(x.goal).toBeGreaterThanOrEqual(1);
+        expect(x.goal).toBeLessThanOrEqual(KINDS[x.stat].cap * 1.15);
+      }
+    }
+    expect(p.data.bank).toBe(paid);
+    expect(p.multiplier).toBe(30);
+  });
+  it('can always extend the metro line, at a rising price', () => {
+    const p = fresh();
+    p.data.bank = 1e12;
+    for (let i = 0; i < 80; i++) expect(p.buyStation()).toBe(true);
+    expect(stationPrice(80)).toBeGreaterThan(stationPrice(79));
+    expect(p.lineBonus).toBeCloseTo(2.6);
+  });
+  it('spends equipped boosts when a run starts', () => {
+    const p = fresh();
+    p.data.boosts.headstart = 1;
+    expect(p.startRun()).toEqual(['jetpack']);
+    expect(p.startRun()).toEqual([]);
+    p.data.bank = BOOSTS.magnet.price;
+    p.buyBoost('magnet');
+    p.toggleBoost('magnet');
+    expect(p.startRun()).toEqual([]);
+    expect(p.data.boosts.magnet).toBe(1);
+  });
+  it('never puts coins in a mystery box', () => {
+    const p = fresh();
+    const random = seeded(3);
+    for (let i = 0; i < 400; i++) expect(p.openBox(random)).not.toMatch(/coin/i);
+    expect(p.data.bank).toBe(0);
   });
   it('gives one daily gift per day', () => {
-    const p = new Progress();
-    expect(p.dailyGift('2026-12-16', () => 0)).toBe('50 coins');
-    expect(p.dailyGift('2026-12-16')).toBeNull();
+    const p = fresh();
+    expect(p.dailyGift('2026-12-17')).not.toBeNull();
+    expect(p.dailyGift('2026-12-17')).toBeNull();
   });
 });

@@ -33,6 +33,7 @@ export function tutorialScreen(back: () => void): HTMLElement {
       h('li', {}, 'Clip a train’s side and you stumble. Stumble again while the warden drone is close and you’re caught.'),
       h('li', {}, 'Power-ups: Flux Magnet, Double Score, Spring Boots (jump onto any train), Thruster Pack (fly), mystery boxes.'),
       h('li', {}, 'After a crash you can spend coins to continue, once per run.'),
+      h('li', {}, 'Missions never run out and pay coins. Spend them in the Shop: your own metro line, run boosts, outfits, trails and boards.'),
       h('li', {}, 'Body runs need no touching: raise both hands for one second to start, resume or play again; hold your arms straight out to continue after a crash.'),
     ),
     h('h3', {}, 'Play safely'),

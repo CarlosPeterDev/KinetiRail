@@ -49,6 +49,7 @@ export function settingsScreen(settings: Settings, change: (patch: Partial<Setti
     toggle('Jump by raising one hand (no hopping)', 'jumpWithHand'),
     toggle('Slide with arms out wide (no squatting)', 'slideWithArms'),
     toggle('Swap left and right', 'swapSides'),
+    toggle('Run with my body (move only while I jog)', 'runWithBody'),
     toggle('Camera preview during play', 'showPreview'),
     button('Done', back, 'primary'),
   );

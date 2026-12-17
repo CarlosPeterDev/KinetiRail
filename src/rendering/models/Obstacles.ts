@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BARRIER_HEIGHT, GATE_CLEARANCE } from '../../game/CollisionSystem';
 import { TRAIN_CAR } from '../../game/ObstacleManager';
+import { glowTexture } from '../Polish';
 import * as Tex from '../Textures';
 import { Builder, glowMat, std } from './Builder';
 
@@ -89,7 +90,16 @@ export class ObstacleModels {
       b.cyl(0.06, 0.06, 0.08, this.red, [s * 1.3, 1.05, 0.03], [Math.PI / 2, 0, 0], 10);
     }
     b.round(1.8, 0.22, 0.34, 0.06, this.hazard, [0, 0.62, -0.05]);
-    return b.build({ cast: true, receive: true });
+    const car = b.build({ cast: true, receive: true });
+    // Headlight halos, so oncoming trains read from far away.
+    const halo = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffe9b0, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.75 });
+    for (const x of [-0.62, 0.62]) {
+      const sprite = new THREE.Sprite(halo);
+      sprite.scale.setScalar(0.85);
+      sprite.position.set(x, 1.05, 0.2);
+      car.add(sprite);
+    }
+    return car;
   }
 
   createBarrier(): THREE.Group {
